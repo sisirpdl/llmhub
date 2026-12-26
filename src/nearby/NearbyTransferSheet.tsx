@@ -113,6 +113,20 @@ export function NearbyTransferSheet({
             >
               {formatBytes(state.bytes)} / {formatBytes(totalBytes(offer))}
             </Text>
+            <View style={[styles.track, { backgroundColor: colors.border }]}>
+              <View
+                style={[
+                  styles.progress,
+                  {
+                    backgroundColor: colors.accent,
+                    width: `${Math.min(
+                      100,
+                      (100 * state.bytes) / totalBytes(offer),
+                    )}%`,
+                  },
+                ]}
+              />
+            </View>
           </View>
         ) : null}
         {mode === 'send' && state.host && state.secret ? (
@@ -139,6 +153,7 @@ export function NearbyTransferSheet({
               </Text>
             ) : null}
             <Button
+              secondary
               label={transfer.reveal ? 'Hide pairing key' : 'Show pairing key'}
               icon={transfer.reveal ? 'eyeOff' : 'eye'}
               colors={colors}
@@ -165,6 +180,7 @@ export function NearbyTransferSheet({
             ) : null}
             {transfer.peers.map(peer => (
               <Button
+                secondary
                 key={peer.id}
                 label={peer.name}
                 icon="connected"
@@ -195,6 +211,8 @@ export function NearbyTransferSheet({
               placeholder="48-character pairing key"
               placeholderTextColor={colors.muted}
               secureTextEntry
+              // A one-time key: keeps iOS from offering to save it as a password.
+              textContentType="oneTimeCode"
               autoCapitalize="none"
               autoCorrect={false}
               maxLength={64}
@@ -204,6 +222,7 @@ export function NearbyTransferSheet({
               style={field}
             />
             <Button
+              secondary
               label="Review model"
               icon="connected"
               colors={colors}
@@ -227,6 +246,7 @@ export function NearbyTransferSheet({
         ) : null}
         {transfer.busy && state.stage !== 'stopping' ? (
           <Button
+            secondary
             label={mode === 'send' ? 'Stop sharing' : 'Pause transfer'}
             icon="stop"
             colors={colors}
@@ -264,14 +284,16 @@ export function NearbyTransferSheet({
   );
 }
 const styles = StyleSheet.create({
-  content: { gap: 14 },
+  content: { gap: 16 },
+  track: { height: 6, borderRadius: 3, overflow: 'hidden' },
+  progress: { height: '100%' },
   qr: { alignItems: 'center' },
   heading: { fontSize: 17, fontWeight: '600' },
   summary: {
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 16,
     padding: 16,
-    gap: 10,
+    gap: 8,
   },
   input: {
     borderWidth: StyleSheet.hairlineWidth,

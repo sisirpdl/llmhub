@@ -75,6 +75,7 @@ let sender: NearbySession,
   senderFiles: TransferFiles,
   receiverFiles: TransferFiles;
 let receiverHttp: TransferHttp;
+let senderHttp: TransferHttp;
 let register: jest.Mock;
 let responses: Map<
   string,
@@ -104,7 +105,7 @@ beforeEach(() => {
       if (valid()) await callback({ id: 'import-1-abc' });
     },
   );
-  const senderHttp: TransferHttp = {
+  senderHttp = {
     startWithAuthorization: jest.fn(async () => ({
       url: 'http://192.168.1.10:8081',
       token: '2'.repeat(48),
@@ -171,6 +172,18 @@ test('two sessions transfer exact bounded chunks and import only after verificat
     expect(call[2]).not.toBe(secret);
     expect(call[4]).not.toContain('"action"');
   }
+});
+test('the next chunk is accepted while the previous native reply is still settling', async () => {
+  await pair();
+  const original = (senderHttp.respond as jest.Mock).getMockImplementation()!;
+  (senderHttp.respond as jest.Mock).mockImplementation(async (...args) => {
+    await original(...args);
+    // The receiver already has the reply; native resolves the promise later.
+    await new Promise<void>(resolve => setTimeout(() => resolve(), 20));
+  });
+  await receiver.receive();
+  expect(receiver.state.error).toBeUndefined();
+  expect(receiver.state.stage).toBe('done');
 });
 test('resumes at the existing complete chunk, including tail-only transfers', async () => {
   await pair();

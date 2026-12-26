@@ -7,6 +7,7 @@ const mockSession = {
   handle: jest.fn(async () => {}),
   share: jest.fn(),
   discard: jest.fn(),
+  reset: jest.fn(),
 };
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
@@ -29,6 +30,7 @@ jest.mock('./native', () => ({
 jest.mock('./session', () => ({ NearbySession: jest.fn(() => mockSession) }));
 import { AppState, NativeModules } from 'react-native';
 const mockScan = NativeModules.NearbyQrScanner.scan as jest.Mock;
+import { NearbySession } from './session';
 import { useNearbyTransfer } from './useNearbyTransfer';
 import { encodePairing } from './pairing';
 let transfer: ReturnType<typeof useNearbyTransfer>;
@@ -115,4 +117,42 @@ test('closing invalidates a late scan result', async () => {
   });
   expect(mockSession.connect).not.toHaveBeenCalled();
   expect(transfer.key).toBe('');
+});
+test('receiving starts clean after a finished transfer but keeps a paused one', async () => {
+  const changed = (NearbySession as unknown as jest.Mock).mock.calls[0][2];
+  await act(async () => changed({ stage: 'paused', bytes: 5, offer: {} }));
+  await act(async () => {
+    await transfer.openReceive();
+  });
+  expect(mockSession.reset).not.toHaveBeenCalled();
+  await act(async () => changed({ stage: 'done', bytes: 10 }));
+  await act(async () => {
+    await transfer.openReceive();
+  });
+  expect(mockSession.reset).toHaveBeenCalledTimes(1);
+  // Closing before pairing leaves nothing to resume.
+  await act(async () => changed({ stage: 'paused', bytes: 0 }));
+  await act(async () => {
+    await transfer.openReceive();
+  });
+  expect(mockSession.reset).toHaveBeenCalledTimes(2);
+});
+test('a system prompt keeps the session, and leaving the app ends it', async () => {
+  const listen = jest.spyOn(AppState, 'addEventListener');
+  await act(async () => renderer.unmount());
+  await act(async () => {
+    renderer = Renderer.create(<Harness />);
+  });
+  const change = listen.mock.calls
+    .filter(call => call[0] === 'change')
+    .pop()![1] as (state: string) => void;
+  await act(async () => transfer.setKey('c'.repeat(48)));
+  mockSession.stop.mockClear();
+  await act(async () => change('inactive'));
+  expect(mockSession.stop).not.toHaveBeenCalled();
+  expect(transfer.key).toBe('c'.repeat(48));
+  await act(async () => change('background'));
+  expect(mockSession.stop).toHaveBeenCalledTimes(1);
+  expect(transfer.key).toBe('');
+  listen.mockRestore();
 });

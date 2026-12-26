@@ -339,6 +339,14 @@ export class NearbySession {
       return;
     }
     this.incomingBusy = true;
+    // Free the slot before replying: the receiver may send its next chunk before
+    // the native respond() promise settles, and that chunk must not get a 409.
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      this.incomingBusy = false;
+    };
     const epoch = this.generation;
     let envelope: { id: string; cipher: string } | undefined;
     try {
@@ -410,6 +418,7 @@ export class NearbySession {
         controlAAD('response', envelope.id),
       );
       this.guard(epoch);
+      release();
       await this.http.respond(
         request.id,
         200,
@@ -432,6 +441,7 @@ export class NearbySession {
             sharing.secret,
             controlAAD('response', envelope.id),
           );
+          release();
           await this.http.respond(request.id, 200, JSON.stringify({ cipher }));
         } catch {
           await this.http.respond(request.id, 400, '{}').catch(() => {});
@@ -440,7 +450,7 @@ export class NearbySession {
         await this.http.respond(request.id, 400, '{}').catch(() => {});
       }
     } finally {
-      this.incomingBusy = false;
+      release();
     }
   }
   stop(): Promise<void> {
@@ -463,6 +473,20 @@ export class NearbySession {
       });
     this.stopping = task;
     return task;
+  }
+  /** Clears the result of a finished session so a new one can start. */
+  reset() {
+    if (this.task || this.stopping || this.sharing) return;
+    this.connection = null;
+    this.completed = false;
+    this.update({
+      stage: 'idle',
+      bytes: 0,
+      error: undefined,
+      offer: undefined,
+      host: undefined,
+      secret: undefined,
+    });
   }
   async discard() {
     if (this.task || this.stopping || this.sharing) return;

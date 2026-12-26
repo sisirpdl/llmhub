@@ -10,6 +10,7 @@ import {
   metadataPath,
   type DownloadProgress,
 } from './modelStore';
+import { hasGGUFHeader } from './ggufHeader';
 import { hubDownloadUrl, type HubDetails, type HubFile } from './huggingFace';
 export type ImportedModel = (ModelManifest | VisionManifest) & {
   origin: 'huggingface' | 'remote' | 'local' | 'nearby';
@@ -219,7 +220,7 @@ async function verifyFile(
     throw new Error(
       'The downloaded file is incomplete or has an unexpected size.',
     );
-  if ((await RNFS.read(path, 4, 0, 'base64')) !== 'R0dVRg==')
+  if (!(await hasGGUFHeader(path)))
     throw new Error(
       'This file is not a GGUF model. The URL may point to a web page instead of a download.',
     );

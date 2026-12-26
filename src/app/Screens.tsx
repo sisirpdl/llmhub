@@ -90,6 +90,7 @@ export function ScreenContent({ app }: { app: AppController }) {
             onPress={() => app.setRoute('models')}
           />
           <Button
+            secondary
             label="Receive model"
             icon="download"
             colors={colors}
@@ -427,7 +428,7 @@ function SettingsScreen({ app }: { app: AppController }) {
               onApply={app.models.setHfToken}
               colors={colors}
             />
-            <Text style={[styles.caption, { color: colors.muted }]}>
+            <Text style={[styles.section, { color: colors.accent }]}>
               Appearance
             </Text>
             <View
@@ -436,13 +437,17 @@ function SettingsScreen({ app }: { app: AppController }) {
                 { backgroundColor: colors.surface, borderColor: colors.border },
               ]}
             >
-              {(['dark', 'light', 'system'] as const).map(value => (
+              {(['dark', 'light', 'system'] as const).map((value, index) => (
                 <Pressable
                   key={value}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: app.appearance === value }}
                   onPress={() => app.setAppearance(value)}
-                  style={[styles.row, { borderColor: colors.border }]}
+                  style={[
+                    styles.row,
+                    { borderColor: colors.border },
+                    index === 2 && styles.lastRow,
+                  ]}
                 >
                   <Text style={[styles.rowText, { color: colors.text }]}>
                     {value === 'system'
@@ -458,7 +463,11 @@ function SettingsScreen({ app }: { app: AppController }) {
                 </Pressable>
               ))}
             </View>
+            <Text style={[styles.section, { color: colors.accent }]}>
+              Chats
+            </Text>
             <Button
+              secondary
               label="Import chat"
               icon="download"
               colors={colors}
@@ -537,7 +546,7 @@ function InfoSection({ app }: { app: AppController }) {
     ],
   ];
   return (
-    <View>
+    <View style={styles.stack}>
       <View style={styles.brand}>
         <Icon name="chat" color={colors.accent} size={44} />
         <Text style={[styles.brandName, { color: colors.text }]}>LLMHub</Text>
@@ -554,10 +563,14 @@ function InfoSection({ app }: { app: AppController }) {
           { backgroundColor: colors.surface, borderColor: colors.border },
         ]}
       >
-        {rows.map(([label, value]) => (
+        {rows.map(([label, value], index) => (
           <View
             key={label}
-            style={[styles.diagnostic, { borderColor: colors.border }]}
+            style={[
+              styles.diagnostic,
+              { borderColor: colors.border },
+              index === rows.length - 1 && styles.lastRow,
+            ]}
           >
             <Text style={[styles.caption, { color: colors.muted }]}>
               {label}
@@ -569,6 +582,7 @@ function InfoSection({ app }: { app: AppController }) {
         ))}
       </View>
       <Button
+        secondary
         label="Privacy policy"
         icon="shield"
         colors={colors}
@@ -691,7 +705,7 @@ export function Onboarding({
   );
 }
 const styles = StyleSheet.create({
-  privacySection: { marginBottom: 16 },
+  privacySection: { gap: 8 },
   settingsSelector: { flexGrow: 0, flexShrink: 0 },
   settingsTabs: { paddingHorizontal: 20, paddingVertical: 12, gap: 8 },
   settingsTab: {
@@ -702,36 +716,44 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
   },
   fill: { flex: 1 },
-  banner: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16 },
-  bannerText: { flex: 1, fontSize: 13, lineHeight: 19 },
-  page: { padding: 20, paddingBottom: 40 },
-  section: { fontSize: 15, fontWeight: '500', marginBottom: 12, marginTop: 16 },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    marginVertical: 8,
+    paddingLeft: 16,
+    borderRadius: 14,
+  },
+  bannerText: { flex: 1, fontSize: 13, lineHeight: 19, paddingVertical: 12 },
+  page: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 40, gap: 12 },
+  stack: { gap: 12 },
+  section: { fontSize: 15, fontWeight: '600', marginTop: 12 },
   group: {
     borderRadius: Platform.OS === 'ios' ? 12 : 20,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
-    marginBottom: 8,
   },
-  padded: { padding: 18 },
+  padded: { padding: 16, gap: 16 },
+  lastRow: { borderBottomWidth: 0 },
   row: {
     minHeight: 56,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   rowText: { fontSize: 16, lineHeight: 23 },
   caption: { fontSize: 13, lineHeight: 20, marginTop: 4 },
-  paragraph: { fontSize: 14, lineHeight: 23, marginTop: 12 },
-  footnote: { marginTop: 16 },
+  paragraph: { fontSize: 15, lineHeight: 22 },
+  footnote: { marginTop: 0 },
   diagnostic: {
-    paddingHorizontal: 18,
+    paddingHorizontal: 16,
     paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 4,
   },
-  brand: { alignItems: 'center', paddingVertical: 24 },
-  brandName: { fontSize: 28, fontWeight: '600', marginTop: 12 },
+  brand: { alignItems: 'center', paddingVertical: 16, gap: 8 },
+  brandName: { fontSize: 28, fontWeight: '600' },
   history: { gap: 6 },
   historyEntry: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   historyRow: {
@@ -767,6 +789,7 @@ const styles = StyleSheet.create({
   onboardingRows: { gap: 20, marginVertical: 32 },
   safetyNotice: {
     flexDirection: 'row',
+    marginTop: 24,
     gap: 12,
     borderRadius: 14,
     padding: 14,
