@@ -1,6 +1,6 @@
 export const privacyPolicy = [
   {
-    title: 'LLMHub privacy policy · October 22, 2026',
+    title: 'LLMHub privacy policy · December 26, 2026',
     text: 'LLMHub runs language models locally and does not require an account. This policy describes local storage and the optional network features. For privacy questions or deletion requests concerning submitted reports, use Report an issue in the main sidebar. Use the title Delete my report and include the original report ID if available; do not resend private content. This requires network access and review by support.',
   },
   {
@@ -17,10 +17,10 @@ export const privacyPolicy = [
   },
   {
     title: 'Reports sent to support',
-    text: 'Submitting a report sends the title, description and reproduction steps to LLMHub support through an HTTPS Supabase endpoint. If you opt in, it also sends app version, platform and OS version. Report response fills the form with the selected response text for your review; it does not automatically include the full conversation, images or documents. Remove personal information before submitting. Drafts remain on your device until you submit or delete app storage. Submitted reports are stored in a private support database for up to 30 days in the active database, then automatically deleted. Supabase provider logs and backups may have separate retention periods. You may request deletion sooner through Report an issue; include the original report ID if available, but do not resend private content. Deleting the app or its local data does not delete submitted reports.',
+    text: 'Submitting a report sends the title, description and reproduction steps to LLMHub support through an HTTPS Supabase endpoint. If you opt in, it also sends app version, platform and OS version. Report response fills the form with the selected response text for your review; it does not automatically include the full conversation, images or documents. Remove personal information before submitting. Drafts remain on your device until you submit or delete app storage. Private feedback you choose to send goes to the same place: it sends your feedback text and, if you opt in, the same app details. Submitted reports and feedback are stored in a private support database for up to 30 days in the active database, then automatically deleted. Supabase provider logs and backups may have separate retention periods. You may request deletion sooner through Report an issue; include the original report ID if available, but do not resend private content. Deleting the app or its local data does not delete submitted reports.',
   },
   {
     title: 'Data use and security',
-    text: 'Reports are used to investigate bugs and unsafe AI output. LLMHub does not include advertising or analytics SDKs in this release and does not sell your reports or local chat data. Private app storage relies on your device security. HTTPS protects report submission in transit; database access is restricted to the support backend. The app does not automatically upload conversations for model training.',
+    text: 'Reports and feedback are used to investigate bugs and unsafe AI output and to improve the app. LLMHub does not include advertising or analytics SDKs in this release and does not sell your reports, feedback or local chat data. Private app storage relies on your device security. HTTPS protects report submission in transit; database access is restricted to the support backend. The app does not automatically upload conversations for model training.',
   },
 ];

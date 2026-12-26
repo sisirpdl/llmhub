@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import type { AppController, SettingsSection } from './AppController';
 import { ModelSettingsSheet } from '../settings/ModelSettingsSheet';
+import { FeedbackSheet } from '../support/FeedbackSheet';
 import { IssueReportSheet } from '../support/IssueReportSheet';
 import { RenameChatSheet } from '../chat/RenameChatSheet';
 import { ChatView } from '../chat/ChatView';
@@ -199,6 +200,11 @@ export function ScreenContent({ app }: { app: AppController }) {
           setResponseDraft(undefined);
         }}
         initialDraft={responseDraft}
+        colors={colors}
+      />
+      <FeedbackSheet
+        visible={app.feedback.feedbackVisible}
+        onClose={() => app.feedback.setFeedbackVisible(false)}
         colors={colors}
       />
       <NearbyTransferSheet

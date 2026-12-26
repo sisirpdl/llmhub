@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import config from './reportBackend.json';
 import type { IssueReport } from './issueReport';
 const PENDING_KEY = '@llmhub/pending-issue-submission-v1';
+export const PENDING_FEEDBACK_KEY = '@llmhub/pending-feedback-v1';
 export const reportSubmissionConfigured = () =>
   Boolean(
     /^https:\/\/[a-z0-9-]+\.supabase\.co$/.test(config.supabaseUrl) &&
@@ -14,7 +15,10 @@ function receiptId() {
     return (c === 'x' ? n : (n % 4) + 8).toString(16);
   });
 }
-export async function submitIssueReport(report: IssueReport): Promise<string> {
+export async function submitIssueReport(
+  report: IssueReport,
+  pendingKey = PENDING_KEY,
+): Promise<string> {
   if (!reportSubmissionConfigured())
     throw new Error(
       'Report submission is not configured yet. Your draft stays on this device.',
@@ -27,7 +31,7 @@ export async function submitIssueReport(report: IssueReport): Promise<string> {
     ...(report.diagnostics ? { diagnostics: report.diagnostics } : {}),
   };
   const signature = JSON.stringify(payload);
-  const saved = await AsyncStorage.getItem(PENDING_KEY);
+  const saved = await AsyncStorage.getItem(pendingKey);
   let pending: { id: string; signature: string } | null = null;
   try {
     pending = saved ? JSON.parse(saved) : null;
@@ -41,7 +45,7 @@ export async function submitIssueReport(report: IssueReport): Promise<string> {
     )
       ? pending.id
       : receiptId();
-  await AsyncStorage.setItem(PENDING_KEY, JSON.stringify({ id, signature }));
+  await AsyncStorage.setItem(pendingKey, JSON.stringify({ id, signature }));
   const abort = new AbortController();
   const timer = setTimeout(() => abort.abort(), 15000);
   try {
@@ -81,5 +85,5 @@ export async function submitIssueReport(report: IssueReport): Promise<string> {
     clearTimeout(timer);
   }
 }
-export const clearPendingIssueSubmission = () =>
-  AsyncStorage.removeItem(PENDING_KEY);
+export const clearPendingIssueSubmission = (pendingKey = PENDING_KEY) =>
+  AsyncStorage.removeItem(pendingKey);

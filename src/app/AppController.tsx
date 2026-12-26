@@ -18,6 +18,7 @@ import { darkColors, lightColors, type Appearance } from '../ui/theme';
 import { useNearbyTransfer } from '../nearby/useNearbyTransfer';
 import { useLan } from '../lan/useLan';
 import { useDocumentIndex } from '../documents/useDocumentIndex';
+import { useFeedbackPrompt } from '../support/useFeedbackPrompt';
 export type SettingsSection =
   | 'General'
   | 'Host & Connect'
@@ -80,6 +81,7 @@ export function useAppController() {
     retrieve: documents.retrieve,
   });
   const nearby = useNearbyTransfer(models);
+  const feedback = useFeedbackPrompt({ ready: onboarding === true, setNotice });
   useEffect(() => {
     setGenerationActive(
       nearby.busy ||
@@ -257,6 +259,7 @@ export function useAppController() {
     );
   }
   return {
+    feedback,
     issueReportVisible,
     setIssueReportVisible,
     nearby,
