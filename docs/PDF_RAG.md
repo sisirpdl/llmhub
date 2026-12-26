@@ -35,7 +35,7 @@ PDF reading order depends on how the source PDF was authored. Complex columns/ta
 
 ## Search by meaning
 
-Optional, chosen under **Documents → Search by meaning**. Without a download, retrieval uses word search only.
+Optional, chosen under **Documents → How to search your documents**. The app calls word search **Same words** and the two models **Same meaning**. Without a download, retrieval uses word search only.
 
 | Choice | Model | Download | License |
 | --- | --- | --- | --- |

@@ -19,10 +19,10 @@ export function SearchModelPicker({
   const locked = disabled || Boolean(search.download);
   function confirmDelete(model: SearchModel) {
     showDialog(
-      'Delete search model?',
-      `${model.name} (${megabytes(
+      'Delete this download?',
+      `This frees ${megabytes(
         model.byteSize,
-      )}) and its document index will be deleted. Your documents stay, and word search keeps working.`,
+      )} or more. Your documents stay, and you can still search them by the same words.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -37,8 +37,8 @@ export function SearchModelPicker({
     if (search.download?.id === model.id)
       return `Downloading ${search.download.percent}%`;
     if (search.installed.includes(model.id))
-      return `${model.detail} · Downloaded`;
-    return `${model.detail} · ${megabytes(model.byteSize)} download`;
+      return `${model.detail} Downloaded.`;
+    return `${model.detail} ${megabytes(model.byteSize)} download.`;
   }
   function option(
     name: string,
@@ -75,7 +75,7 @@ export function SearchModelPicker({
         {model && search.installed.includes(model.id) ? (
           <IconButton
             name="trash"
-            label={`Delete ${model.name} search model`}
+            label={`Delete download for ${model.name}`}
             colors={colors}
             disabled={locked}
             onPress={() => confirmDelete(model)}
@@ -90,14 +90,18 @@ export function SearchModelPicker({
         accessibilityRole="header"
         style={[styles.title, { color: colors.accent }]}
       >
-        Search by meaning
+        How to search your documents
       </Text>
       <Text style={[styles.description, { color: colors.muted }]}>
-        Find passages that say the same thing in different words. This needs a
-        small extra download and runs on this device.
+        When you ask about a document, the app first finds the parts that match
+        your question. Matching by meaning can find “end your agreement” when
+        you ask how to cancel.
       </Text>
-      {option('Word search only', 'No download', !search.selected, () =>
-        search.choose(null),
+      {option(
+        'Same words',
+        'Finds parts that use words from your question. No download.',
+        !search.selected,
+        () => search.choose(null),
       )}
       {SEARCH_MODELS.map(model =>
         option(
@@ -116,8 +120,8 @@ export function SearchModelPicker({
           accessibilityLiveRegion="polite"
           style={[styles.description, { color: colors.muted }]}
         >
-          Preparing documents: {search.indexing.done} of {search.indexing.total}{' '}
-          passages. Word search works in the meantime.
+          Getting your documents ready: {search.indexing.done} of{' '}
+          {search.indexing.total} parts. You can keep asking questions.
         </Text>
       ) : null}
       {search.error ? (

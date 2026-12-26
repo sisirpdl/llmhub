@@ -26,8 +26,9 @@ export type SearchModel = {
 export const SEARCH_MODELS: SearchModel[] = [
   {
     id: 'multilingual',
-    name: 'Multilingual',
-    detail: 'More than 90 languages',
+    name: 'Same meaning, many languages',
+    detail:
+      'Also finds parts that say it differently, in more than 90 languages.',
     fileName: 'search-multilingual-e5-small-q8_0.gguf',
     url: 'https://huggingface.co/TwinSunsLLC/multilingual-e5-small-gguf/resolve/b6cac9615d4ecce28d7f22539b7322d695fc2886/multilingual-e5-small-q8_0.gguf',
     byteSize: 132439008,
@@ -39,8 +40,8 @@ export const SEARCH_MODELS: SearchModel[] = [
   },
   {
     id: 'english',
-    name: 'English only',
-    detail: 'Smaller and faster',
+    name: 'Same meaning, English only',
+    detail: 'Also finds parts that say it differently. Smaller and faster.',
     fileName: 'search-all-minilm-l6-v2-q8_0.gguf',
     url: 'https://huggingface.co/second-state/All-MiniLM-L6-v2-Embedding-GGUF/resolve/544f204f2eaa2d71361ffc74d6df7170285b286a/all-MiniLM-L6-v2-Q8_0.gguf',
     byteSize: 25008064,

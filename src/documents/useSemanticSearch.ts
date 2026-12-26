@@ -179,7 +179,12 @@ export function useSemanticSearch(
         .sort((a, b) => b.score - a.score);
     } catch (cause) {
       if (mounted.current)
-        setError(message(cause, 'Search by meaning is unavailable.'));
+        setError(
+          message(
+            cause,
+            'Searching by meaning is not working, so only the same words are matched.',
+          ),
+        );
       return []; // Keyword results still answer the question.
     }
   }
@@ -233,7 +238,7 @@ export function useSemanticSearch(
       await deleteSearchModel(item);
       for (const document of documents) await deleteVectors(document, [id]);
     } catch (cause) {
-      setError(message(cause, 'The search model could not be deleted.'));
+      setError(message(cause, 'The download could not be deleted.'));
     } finally {
       busy.current = false;
       await refresh().catch(() => {});
