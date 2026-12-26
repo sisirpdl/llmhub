@@ -1,6 +1,6 @@
 import { PairingQRCode } from './PairingQRCode';
 import { encodePairing } from './pairing';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Button, Sheet } from '../ui/Controls';
 import { formatBytes, type Colors } from '../ui/theme';
 import type { NearbyTransfer } from './useNearbyTransfer';
@@ -210,9 +210,11 @@ export function NearbyTransferSheet({
               accessibilityLabel="Pairing key"
               placeholder="48-character pairing key"
               placeholderTextColor={colors.muted}
-              secureTextEntry
-              // A one-time key: keeps iOS from offering to save it as a password.
-              textContentType="oneTimeCode"
+              // iOS offers to save any hidden field next to a filled one as a
+              // password. This one-time key is already visible on the sender.
+              secureTextEntry={Platform.OS !== 'ios'}
+              textContentType="none"
+              spellCheck={false}
               autoCapitalize="none"
               autoCorrect={false}
               maxLength={64}
