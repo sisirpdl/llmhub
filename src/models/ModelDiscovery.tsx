@@ -7,7 +7,6 @@ import {
   FlatList,
   Keyboard,
   Pressable,
-  Platform,
   ScrollView,
   StyleSheet,
   Switch,
@@ -277,7 +276,6 @@ export function ModelDiscovery({
       }}
       style={[
         s.entry,
-        Platform.OS === 'ios' && s.iosEntry,
         { borderColor: colors.border, backgroundColor: colors.input },
       ]}
     >
@@ -691,14 +689,14 @@ const s = StyleSheet.create({
     paddingVertical: 8,
   },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  iosEntry: { borderRadius: 12, paddingVertical: 14 },
   entry: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
     borderWidth: 1,
-    borderRadius: 18,
+    borderRadius: 12,
   },
   entryIcon: {
     width: 44,

@@ -202,7 +202,7 @@ export const s = StyleSheet.create({
   pressed: { opacity: 0.6 },
   button: {
     minHeight: 48,
-    borderRadius: Platform.OS === 'ios' ? 14 : 18,
+    borderRadius: 14,
     borderWidth: 1,
     flexDirection: 'row',
     gap: 10,
