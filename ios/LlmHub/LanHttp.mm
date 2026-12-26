@@ -3,6 +3,8 @@
 #import <ifaddrs.h>
 #import <arpa/inet.h>
 #import <sys/socket.h>
+#import <netinet/in.h>
+#import <netinet/tcp.h>
 #import <unistd.h>
 #import <fcntl.h>
 #import <poll.h>
@@ -72,10 +74,12 @@ static NSDictionary *readHTTP(int fd) {
   if (!text) @throw [NSException exceptionWithName:@"LAN" reason:@"Invalid body encoding" userInfo:nil];
   return @{ @"first":first, @"headers":headers, @"body":text };
 }
-static void reply(int fd, NSInteger status, NSString *body) {
+static BOOL keepAlive(NSDictionary *http) { return [[http[@"headers"][@"connection"] lowercaseString] isEqual:@"keep-alive"]; }
+static void reply(int fd, NSInteger status, NSString *body, BOOL keep) {
   NSData *bytes = [body dataUsingEncoding:NSUTF8StringEncoding];
-  NSString *header = [NSString stringWithFormat:@"HTTP/1.1 %ld Response\r\nContent-Type: application/json\r\nContent-Length: %lu\r\nConnection: close\r\n\r\n", (long)status, (unsigned long)bytes.length];
-  writeBytes(fd, [header dataUsingEncoding:NSUTF8StringEncoding]); writeBytes(fd, bytes);
+  NSString *header = [NSString stringWithFormat:@"HTTP/1.1 %ld Response\r\nContent-Type: application/json\r\nContent-Length: %lu\r\nConnection: %@\r\n\r\n", (long)status, (unsigned long)bytes.length, keep ? @"keep-alive" : @"close"];
+  NSMutableData *message = [[header dataUsingEncoding:NSUTF8StringEncoding] mutableCopy]; [message appendData:bytes];
+  writeBytes(fd, message);
 }
 @interface LanHttp : RCTEventEmitter <RCTBridgeModule>
 @end
@@ -85,19 +89,32 @@ static void reply(int fd, NSInteger status, NSString *body) {
   NSMutableDictionary<NSString *, NSNumber *> *_peers;
   NSMutableDictionary<NSString *, NSNumber *> *_clients;
   NSMutableSet<NSString *> *_cancelledClients;
-  NSMutableSet<NSString *> *_readingPeers;
+  NSMutableSet<NSString *> *_reusedClients;
+  // Accepted sockets by connection ID. Only the worker serving a connection closes it.
+  NSMutableDictionary<NSString *, NSNumber *> *_connections;
+  NSMutableSet<NSString *> *_readingConnections;
+  // Requests whose answer is being written, and requests that leave the connection open.
+  NSMutableSet<NSString *> *_responding;
+  NSMutableSet<NSString *> *_keptPeers;
+  // Unused client sockets: @{ @"target", @"fd" }.
+  NSMutableArray<NSDictionary *> *_idle;
 }
 RCT_EXPORT_MODULE(LanHttp)
 + (BOOL)requiresMainQueueSetup { return NO; }
 - (NSString *)event:(NSString *)suffix { return [NSStringFromClass(self.class) isEqual:@"ModelTransferHttp"] ? [@"ModelTransfer" stringByAppendingString:suffix] : [@"Lan" stringByAppendingString:suffix]; }
+// Model transfers request several chunks at once (MAX_WINDOW in src/nearby/protocol.ts).
+- (BOOL)keepsAlive { return [NSStringFromClass(self.class) isEqual:@"ModelTransferHttp"]; }
+- (int)maxPeers { return [self keepsAlive] ? 8 : 4; }
 - (NSArray<NSString *> *)supportedEvents { return @[[self event:@"Request"], [self event:@"Stopped"], [self event:@"Cancelled"]]; }
-- (instancetype)init { if ((self = [super init])) { _listener = -1; _peers = [NSMutableDictionary new]; _clients = [NSMutableDictionary new]; _cancelledClients = [NSMutableSet new]; _readingPeers = [NSMutableSet new]; } return self; }
+- (instancetype)init { if ((self = [super init])) { _listener = -1; _peers = [NSMutableDictionary new]; _clients = [NSMutableDictionary new]; _cancelledClients = [NSMutableSet new]; _reusedClients = [NSMutableSet new]; _connections = [NSMutableDictionary new]; _readingConnections = [NSMutableSet new]; _responding = [NSMutableSet new]; _keptPeers = [NSMutableSet new]; _idle = [NSMutableArray new]; } return self; }
 - (void)endSession {
   @synchronized(self) {
     if (_listener >= 0) { shutdown(_listener, SHUT_RDWR); close(_listener); _listener = -1; }
     _key = nil;
     // Workers own close(); shutdown wakes pending reads without descriptor reuse races.
-    for (NSNumber *fd in _peers.allValues) shutdown(fd.intValue, SHUT_RDWR);
+    for (NSNumber *fd in _connections.allValues) shutdown(fd.intValue, SHUT_RDWR);
+    for (NSDictionary *entry in _idle) close([entry[@"fd"] intValue]);
+    [_idle removeAllObjects];
     [_cancelledClients addObjectsFromArray:_clients.allKeys];
     for (NSNumber *fd in _clients.allValues) shutdown(fd.intValue, SHUT_RDWR);
   }
@@ -125,7 +142,7 @@ RCT_REMAP_METHOD(startWithAuthorization, startWithPort:(double)port authorizatio
     if (!ip) { reject(@"LAN_START", @"Connect this phone to Wi-Fi before hosting.", nil); return; }
     int fd = newSocket(); int yes = 1; setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
     struct sockaddr_in address = {}; address.sin_len = sizeof(address); address.sin_family = AF_INET; address.sin_port = htons((uint16_t)port); inet_pton(AF_INET, ip.UTF8String, &address.sin_addr);
-    if (bind(fd, (struct sockaddr *)&address, sizeof(address)) != 0 || listen(fd, 4) != 0) { close(fd); reject(@"LAN_START", @"Cannot listen on this Wi-Fi address. Port 8080 may be in use.", nil); return; }
+    if (bind(fd, (struct sockaddr *)&address, sizeof(address)) != 0 || listen(fd, [self maxPeers]) != 0) { close(fd); reject(@"LAN_START", @"Cannot listen on this Wi-Fi address. Port 8080 may be in use.", nil); return; }
     _listener = fd;
     unsigned char random[24]; arc4random_buf(random, sizeof(random)); NSMutableString *randomKey = [NSMutableString new];
     for (int i = 0; i < 24; i++) [randomKey appendFormat:@"%02x", random[i]];
@@ -138,55 +155,96 @@ RCT_REMAP_METHOD(startWithAuthorization, startWithPort:(double)port authorizatio
         @synchronized(self) { if (![self->_key isEqual:key]) break; }
         int socket = accept(fd, NULL, NULL);
         if (socket < 0) break;
-        NSString *identifier = NSUUID.UUID.UUIDString;
+        NSString *connection = NSUUID.UUID.UUIDString;
         @synchronized(self) {
-          if (![self->_key isEqual:key] || self->_peers.count >= 4) { close(socket); continue; }
-          self->_peers[identifier] = @(socket);
-          [self->_readingPeers addObject:identifier];
+          if (![self->_key isEqual:key] || self->_connections.count >= [self maxPeers]) { close(socket); continue; }
+          self->_connections[connection] = @(socket);
         }
-        __weak LanHttp *weakSelf = self;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-          LanHttp *module = weakSelf;
-          if (!module) return;
-          @synchronized(module) { if ([module->_readingPeers containsObject:identifier] && module->_peers[identifier]) shutdown(socket, SHUT_RDWR); }
-        });
         dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-          BOOL cancelled = NO;
-          @try {
-            int yes = 1; setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof(yes));
-            struct timeval timeout = {10, 0}; setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
-            setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
-            NSDictionary *http = readHTTP(socket);
-            @synchronized(self) { [self->_readingPeers removeObject:identifier]; }
-            NSArray *parts = [http[@"first"] componentsSeparatedByString:@" "];
-            if (parts.count != 3 || ![parts[2] isEqual:@"HTTP/1.1"]) @throw [NSException exceptionWithName:@"LAN" reason:@"Invalid request" userInfo:nil];
-            if (![http[@"headers"][@"authorization"] isEqual:[@"Bearer " stringByAppendingString:key]]) {
-              reply(socket, 401, @"{\"error\":{\"message\":\"Access key required\"}}");
-            } else {
-              [self sendEventWithName:[self event:@"Request"] body:@{@"id":identifier, @"session":session, @"method":parts[0], @"path":parts[1], @"body":http[@"body"]}];
-              // A worker owns this descriptor until respond removes it, or timeout/stop.
-              for (int i = 0; i < 1800; i++) {
-                @synchronized(self) {
-                  if (!self->_peers[identifier]) return;
-                  if (![self->_key isEqual:key]) break;
-                  char byte; ssize_t n = recv(socket, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
-                  if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) { cancelled = YES; break; }
-                }
-                usleep(100000);
-              }
-            }
-          } @catch (NSException *exception) {}
-          @synchronized(self) { [self->_readingPeers removeObject:identifier]; if (self->_peers[identifier]) { [self->_peers removeObjectForKey:identifier]; close(socket); if (cancelled) [self sendEventWithName:[self event:@"Cancelled"] body:@{@"id":identifier}]; } }
+          [self serve:socket connection:connection key:key session:session];
         });
       }
       @synchronized(self) { if ([self->_key isEqual:key]) { close(fd); self->_listener = -1; [self sendEventWithName:[self event:@"Stopped"] body:@{@"session":session}]; } }
     });
   }
 }
+/** Answers one request, or several in turn when a model transfer keeps the connection open. */
+- (void)serve:(int)socket connection:(NSString *)connection key:(NSString *)key session:(NSString *)session {
+  int yes = 1; setsockopt(socket, SOL_SOCKET, SO_NOSIGPIPE, &yes, sizeof(yes)); setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(yes));
+  struct timeval timeout = {10, 0}; setsockopt(socket, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+  setsockopt(socket, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+  NSString *identifier = nil; BOOL next = YES;
+  @try {
+    while (next) {
+      next = NO;
+      NSString *reading = NSUUID.UUID.UUIDString;
+      @synchronized(self) { [_readingConnections addObject:reading]; }
+      __weak LanHttp *weakSelf = self;
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        LanHttp *module = weakSelf;
+        if (!module) return;
+        @synchronized(module) { if ([module->_readingConnections containsObject:reading] && module->_connections[connection]) shutdown(socket, SHUT_RDWR); }
+      });
+      NSDictionary *http;
+      @try { http = readHTTP(socket); } @finally { @synchronized(self) { [_readingConnections removeObject:reading]; } }
+      NSArray *parts = [http[@"first"] componentsSeparatedByString:@" "];
+      if (parts.count != 3 || ![parts[2] isEqual:@"HTTP/1.1"]) break;
+      if (![http[@"headers"][@"authorization"] isEqual:[@"Bearer " stringByAppendingString:key]]) {
+        reply(socket, 401, @"{\"error\":{\"message\":\"Access key required\"}}", NO); break;
+      }
+      BOOL keep = [self keepsAlive] && keepAlive(http);
+      identifier = NSUUID.UUID.UUIDString;
+      @synchronized(self) {
+        if (![_key isEqual:key]) break;
+        _peers[identifier] = @(socket);
+        if (keep) [_keptPeers addObject:identifier];
+      }
+      [self sendEventWithName:[self event:@"Request"] body:@{@"id":identifier, @"session":session, @"method":parts[0], @"path":parts[1], @"body":http[@"body"]}];
+      // Wait for the answer, then for the next request, until timeout/stop.
+      NSTimeInterval end = NSProcessInfo.processInfo.systemUptime + 180;
+      while (NSProcessInfo.processInfo.systemUptime < end) {
+        struct pollfd item = {socket, POLLIN, 0}; int ready = poll(&item, 1, 100);
+        BOOL waiting, answering;
+        @synchronized(self) { if (![_key isEqual:key]) break; waiting = _peers[identifier] != nil; answering = [_responding containsObject:identifier]; }
+        if (!waiting && !answering && !keep) break;
+        if (ready == 0) continue;
+        char byte; ssize_t n = recv(socket, &byte, 1, MSG_PEEK | MSG_DONTWAIT);
+        if (n == 0 || (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)) break;
+        // The next request can arrive just before respond() has finished its bookkeeping.
+        if (answering) { usleep(500); continue; }
+        if (n > 0 && keep && !waiting) { next = YES; break; }
+        // More data is only valid as the next request, after this one was answered.
+        if (n > 0 && keep) break;
+        usleep(100000);
+      }
+    }
+  } @catch (NSException *exception) {}
+  BOOL cancelled = NO;
+  while (YES) {
+    @synchronized(self) {
+      if (!identifier || ![_responding containsObject:identifier]) {
+        if (identifier && _peers[identifier]) { [_peers removeObjectForKey:identifier]; [_keptPeers removeObject:identifier]; cancelled = [_key isEqual:key]; }
+        [_connections removeObjectForKey:connection]; close(socket); break;
+      }
+    }
+    usleep(1000);
+  }
+  if (cancelled) [self sendEventWithName:[self event:@"Cancelled"] body:@{@"id":identifier}];
+}
 RCT_REMAP_METHOD(respond, respondID:(NSString *)identifier status:(double)status body:(NSString *)body resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject) {
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    NSNumber *number; @synchronized(self) { number = self->_peers[identifier]; [self->_peers removeObjectForKey:identifier]; }
-    if (number) { @try { reply(number.intValue, (NSInteger)status, body); } @catch (NSException *exception) {} close(number.intValue); }
+    NSNumber *number; BOOL keep = NO;
+    @synchronized(self) {
+      number = self->_peers[identifier]; [self->_peers removeObjectForKey:identifier];
+      keep = [self->_keptPeers containsObject:identifier]; [self->_keptPeers removeObject:identifier];
+      if (number) [self->_responding addObject:identifier];
+    }
+    if (number) {
+      @try { reply(number.intValue, (NSInteger)status, body, keep); } @catch (NSException *exception) { keep = NO; }
+      // Ends the connection and wakes its worker, which closes the descriptor.
+      if (!keep) shutdown(number.intValue, SHUT_RDWR);
+      @synchronized(self) { [self->_responding removeObject:identifier]; }
+    }
     resolve(nil);
   });
 }
@@ -196,35 +254,73 @@ RCT_REMAP_METHOD(request, requestID:(NSString *)identifier url:(NSString *)url t
   NSRegularExpression *regex = [NSRegularExpression regularExpressionWithPattern:@"^[a-f0-9]{48}$" options:0 error:nil];
   NSData *bytes = [body dataUsingEncoding:NSUTF8StringEncoding];
   if (![parsed.scheme isEqual:@"http"] || !privateIP(parsed.host) || parsed.user || parsed.password || parsed.port.intValue < 1024 || parsed.port.intValue > 65535 || ![@[@"GET", @"POST"] containsObject:method] || ![regex numberOfMatchesInString:token options:0 range:NSMakeRange(0, token.length)] || bytes.length > 1048576) { reject(@"LAN_REQUEST", @"Invalid private LAN address, key, or request.", nil); return; }
-  int fd = newSocket(); @synchronized(self) { _clients[identifier] = @(fd); }
-  NSNumber *handle = @(fd);
+  NSString *target = [NSString stringWithFormat:@"%@ %@", url, token]; int first = -1;
+  @synchronized(self) {
+    for (NSDictionary *entry in _idle) if ([entry[@"target"] isEqual:target]) { first = [entry[@"fd"] intValue]; [_idle removeObject:entry]; break; }
+    BOOL found = first >= 0; if (!found) first = newSocket();
+    _clients[identifier] = @(first);
+    if (found) [_reusedClients addObject:identifier];
+  }
   __weak LanHttp *weakSelf = self;
-  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 180 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-    LanHttp *module = weakSelf;
-    if (!module) return;
-    @synchronized(module) { if ([module->_clients[identifier] isEqual:handle]) { [module->_cancelledClients addObject:identifier]; shutdown(fd, SHUT_RDWR); } }
-  });
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 180 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{ [weakSelf cancel:identifier]; });
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    int fd = first; BOOL reused, keep = NO; NSDictionary *answer = nil;
+    @synchronized(self) { reused = [self->_reusedClients containsObject:identifier]; [self->_reusedClients removeObject:identifier]; }
+    NSString *header = [NSString stringWithFormat:@"%@ %@ HTTP/1.1\r\nHost: %@:%@\r\nAuthorization: Bearer %@\r\nContent-Type: application/json\r\nContent-Length: %lu\r\nConnection: %@\r\n\r\n", method, parsed.path, parsed.host, parsed.port, token, (unsigned long)bytes.length, [self keepsAlive] ? @"keep-alive" : @"close"];
+    NSMutableData *message = [[header dataUsingEncoding:NSUTF8StringEncoding] mutableCopy]; [message appendData:bytes];
     @try {
-      @synchronized(self) { if ([self->_cancelledClients containsObject:identifier]) @throw [NSException exceptionWithName:@"LAN" reason:@"Cancelled" userInfo:nil]; }
-      struct sockaddr_in address = {}; address.sin_len = sizeof(address); address.sin_family = AF_INET; address.sin_port = htons(parsed.port.intValue); inet_pton(AF_INET, parsed.host.UTF8String, &address.sin_addr);
-      fcntl(fd, F_SETFL, O_NONBLOCK);
-      int result = connect(fd, (struct sockaddr *)&address, sizeof(address));
-      if (result != 0) {
-        struct pollfd item = {fd, POLLOUT, 0}; int error = 0; socklen_t length = sizeof(error);
-        if (poll(&item, 1, 5000) <= 0 || getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) != 0 || error != 0) @throw [NSException exceptionWithName:@"LAN" reason:@"Connection failed" userInfo:nil];
+      NSDictionary *response = nil;
+      if (reused) {
+        // The other device may have closed an idle connection: try once more on a new one.
+        @try { [self checkCancelled:identifier]; writeBytes(fd, message); response = readHTTP(fd); }
+        @catch (NSException *exception) {
+          int fresh = newSocket(); BOOL cancelled;
+          @synchronized(self) { cancelled = [self->_cancelledClients containsObject:identifier]; if (!cancelled) { self->_clients[identifier] = @(fresh); close(fd); fd = fresh; } }
+          if (cancelled) { close(fresh); @throw; }
+        }
       }
-      @synchronized(self) { if ([self->_cancelledClients containsObject:identifier]) @throw [NSException exceptionWithName:@"LAN" reason:@"Cancelled" userInfo:nil]; }
-      fcntl(fd, F_SETFL, 0);
-      NSString *header = [NSString stringWithFormat:@"%@ %@ HTTP/1.1\r\nHost: %@:%@\r\nAuthorization: Bearer %@\r\nContent-Type: application/json\r\nContent-Length: %lu\r\nConnection: close\r\n\r\n", method, parsed.path, parsed.host, parsed.port, token, (unsigned long)bytes.length];
-      writeBytes(fd, [header dataUsingEncoding:NSUTF8StringEncoding]); writeBytes(fd, bytes);
-      NSDictionary *response = readHTTP(fd); NSArray *parts = [response[@"first"] componentsSeparatedByString:@" "];
+      if (!response) {
+        [self checkCancelled:identifier];
+        struct sockaddr_in address = {}; address.sin_len = sizeof(address); address.sin_family = AF_INET; address.sin_port = htons(parsed.port.intValue); inet_pton(AF_INET, parsed.host.UTF8String, &address.sin_addr);
+        fcntl(fd, F_SETFL, O_NONBLOCK);
+        int result = connect(fd, (struct sockaddr *)&address, sizeof(address));
+        if (result != 0) {
+          struct pollfd item = {fd, POLLOUT, 0}; int error = 0; socklen_t length = sizeof(error);
+          if (poll(&item, 1, 5000) <= 0 || getsockopt(fd, SOL_SOCKET, SO_ERROR, &error, &length) != 0 || error != 0) @throw [NSException exceptionWithName:@"LAN" reason:@"Connection failed" userInfo:nil];
+        }
+        [self checkCancelled:identifier];
+        fcntl(fd, F_SETFL, 0);
+        int yes = 1; setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &yes, sizeof(yes));
+        writeBytes(fd, message); response = readHTTP(fd);
+      }
+      NSArray *parts = [response[@"first"] componentsSeparatedByString:@" "];
       if (parts.count < 2) @throw [NSException exceptionWithName:@"LAN" reason:@"Invalid response" userInfo:nil];
-      @synchronized(self) { if ([self->_cancelledClients containsObject:identifier]) @throw [NSException exceptionWithName:@"LAN" reason:@"Cancelled" userInfo:nil]; }
-      resolve(@{@"status":@([parts[1] integerValue]), @"body":response[@"body"]});
-    } @catch (NSException *exception) { reject(@"LAN_REQUEST", @"LAN request failed. Check Wi-Fi, address, access key, local network permission, and that the host is open.", nil); }
-    @synchronized(self) { [self->_clients removeObjectForKey:identifier]; [self->_cancelledClients removeObject:identifier]; close(fd); }
+      [self checkCancelled:identifier];
+      keep = [self keepsAlive] && keepAlive(response);
+      answer = @{@"status":@([parts[1] integerValue]), @"body":response[@"body"]};
+    } @catch (NSException *exception) {}
+    NSDictionary *entry = @{@"target":target, @"fd":@(fd)};
+    @synchronized(self) {
+      if ([self->_cancelledClients containsObject:identifier]) keep = NO;
+      [self->_clients removeObjectForKey:identifier]; [self->_cancelledClients removeObject:identifier];
+      if (keep) [self->_idle addObject:entry]; else close(fd);
+    }
+    // Answer after the connection is available again, so the next request can use it.
+    if (answer) resolve(answer);
+    else reject(@"LAN_REQUEST", @"LAN request failed. Check Wi-Fi, address, access key, local network permission, and that the host is open.", nil);
+    if (!keep) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+      LanHttp *module = weakSelf;
+      if (!module) return;
+      @synchronized(module) {
+        NSUInteger index = [module->_idle indexOfObjectIdenticalTo:entry];
+        if (index != NSNotFound) { [module->_idle removeObjectAtIndex:index]; close(fd); }
+      }
+    });
   });
+}
+- (void)checkCancelled:(NSString *)identifier {
+  @synchronized(self) { if ([_cancelledClients containsObject:identifier]) @throw [NSException exceptionWithName:@"LAN" reason:@"Cancelled" userInfo:nil]; }
 }
 RCT_EXPORT_METHOD(cancel:(NSString *)identifier) { @synchronized(self) { NSNumber *fd = _clients[identifier]; if (fd) { [_cancelledClients addObject:identifier]; shutdown(fd.intValue, SHUT_RDWR); } } }
 - (void)invalidate { [self endSession]; [super invalidate]; }
