@@ -75,12 +75,14 @@ export function useNearbyTransfer(models: ModelController) {
     }
     subscriptions.push(
       AppState.addEventListener('change', value => {
-        if (value !== 'active') {
-          setKey('');
-          setReveal(false);
-          session.current?.stop();
-          setPeers([]);
-        }
+        if (value === 'active') return;
+        setReveal(false);
+        // iOS reports 'inactive' for system prompts, including the Local Network
+        // prompt this feature triggers. Only leaving the app ends the session.
+        if (value !== 'background') return;
+        setKey('');
+        session.current?.stop();
+        setPeers([]);
       }),
     );
     return () => {
@@ -126,6 +128,9 @@ export function useNearbyTransfer(models: ModelController) {
   }
   async function openReceive() {
     if (scanLock.current || !supported() || busy || working) return;
+    // A paused download stays so it can be resumed or deleted.
+    if (mode === 'send' || state.stage === 'done' || !state.offer)
+      session.current?.reset();
     setVisible(true);
     setMode('receive');
     setPeers([]);
