@@ -43,6 +43,7 @@ import {
   loadDocumentChunks,
   deleteDocument,
   pickTextDocument,
+  readDocuments,
 } from './documentStore';
 const hash = 'a'.repeat(64);
 const picked = { uri: 'content://book', name: 'Biology.pdf', size: 1000 };
@@ -178,5 +179,45 @@ test('deletion removes metadata, original, and cached index', async () => {
   expect(RNFS.unlink).toHaveBeenCalledWith(document.path);
   expect(RNFS.unlink).toHaveBeenCalledWith(
     '/private/documents/document-pdf.index.json',
+  );
+});
+
+describe('after iOS moves the app container', () => {
+  const saved = {
+    id: 'document-old',
+    name: 'Book.pdf',
+    path: '/var/mobile/Containers/Data/Application/OLD/Documents/documents/document-old.pdf',
+    contentHash: hash,
+    size: 100,
+    importedAt: 1,
+  };
+  test('saved documents resolve to the current container', async () => {
+    (AsyncStorage.getItem as jest.Mock).mockResolvedValue(
+      JSON.stringify([saved]),
+    );
+    expect(await readDocuments()).toEqual([
+      { ...saved, path: '/private/documents/document-old.pdf' },
+    ]);
+  });
+  test('importing keeps the existing library', async () => {
+    (AsyncStorage.getItem as jest.Mock).mockResolvedValue(
+      JSON.stringify([saved]),
+    );
+    const added = await importTextDocument(picked);
+    expect(
+      JSON.parse((AsyncStorage.setItem as jest.Mock).mock.calls[0][1]),
+    ).toEqual([
+      { ...saved, path: '/private/documents/document-old.pdf' },
+      added,
+    ]);
+  });
+  test.each(['/elsewhere/document-old.pdf', '/x/documents/..'])(
+    'rejects an unexpected path: %s',
+    async path => {
+      (AsyncStorage.getItem as jest.Mock).mockResolvedValue(
+        JSON.stringify([{ ...saved, path }]),
+      );
+      await expect(readDocuments()).rejects.toThrow('could not be restored');
+    },
   );
 });

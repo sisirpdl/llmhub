@@ -79,6 +79,8 @@ export function useAppController() {
     onImagePickerStateChange: models.setExternalUIActive,
     retrieve: documents.retrieve,
   });
+  const { setPaused } = documents;
+  useEffect(() => setPaused(chat.sending), [chat.sending, setPaused]);
   const nearby = useNearbyTransfer(models);
   useEffect(() => {
     setGenerationActive(

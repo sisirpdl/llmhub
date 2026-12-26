@@ -15,7 +15,7 @@ The latest response shows retrieved passages with document names and PDF page nu
 - Both native modules serialize open/page/close operations on a worker queue. The JavaScript importer checks cancellation between stages/pages and closes the session in `finally`. Cancellation waits for an in-flight native operation to return; it cannot forcibly interrupt PDFKit/PDFBox inside one page or the initial open.
 - Original files and versioned chunk caches remain in private Documents storage. A cache records the source content hash and page-aware passages; retrieval does not reopen/reparse PDFs. Older Markdown/TXT files gain caches on first restore.
 - PDF chunks never cross page boundaries. Page numbers are 1-based; character spans are relative to the extracted page text.
-- Keyword retrieval searches attached chunks and supplies up to five passages as temporary native system-message context. The portable chat format remains `{model, messages}`; exports omit originals, indexes and local attachment IDs.
+- Retrieval searches attached chunks and supplies up to five passages as temporary native system-message context. Word search (BM25) always runs; search by meaning adds to it when the user has chosen a search model. The portable chat format remains `{model, messages}`; exports omit originals, indexes and local attachment IDs.
 
 ## Limits and unsupported documents
 
@@ -31,7 +31,23 @@ The latest response shows retrieved passages with document names and PDF page nu
 | Image-only PDF | Reject with an OCR explanation. |
 | Mixed text/scanned pages | Index text pages and display the number of pages without extractable text. |
 
-PDF reading order depends on how the source PDF was authored. Complex columns/tables may extract imperfectly; inspect passages before relying on them. OCR, semantic embeddings and multilingual retrieval improvements are separate follow-ups.
+PDF reading order depends on how the source PDF was authored. Complex columns/tables may extract imperfectly; inspect passages before relying on them. OCR is a separate follow-up.
+
+## Search by meaning
+
+Optional, chosen under **Documents → Search by meaning**. Without a download, retrieval uses word search only.
+
+| Choice | Model | Download | License |
+| --- | --- | --- | --- |
+| Multilingual | multilingual-e5-small, Q8 | 132 MB | MIT |
+| English only | all-MiniLM-L6-v2, Q8 | 25 MB | Apache-2.0 |
+
+- `searchModels.ts` pins each file to a repository revision and SHA-256. Check a replacement file's tokenizer first: some multilingual-e5-small conversions declare a BERT tokenizer and turn most words into unknown tokens.
+- `embedder.ts` runs one CPU context at a time through llama.rn, trims text that would overflow the window, and frees the context after a minute without use.
+- `useSemanticSearch.ts` indexes passages in the background, saves progress, pauses while a reply is generated or the app is in the background, and indexes again when the model changes.
+- `vectorStore.ts` keeps one `<document>.<model>.vectors.json` per document and model. Deleting a model or document deletes these files.
+- `mergeRankings` combines both rankings by position. If the search model fails, word search still answers.
+- E5 scores unrelated text almost as high as related text, so the multilingual model often supplies passages for questions the document does not cover.
 
 ## Rebuild
 

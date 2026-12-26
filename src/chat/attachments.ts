@@ -1,5 +1,36 @@
 import RNFS from 'react-native-fs';
+import type { ChatMessage } from './chatDocument';
 const directory = () => `${RNFS.DocumentDirectoryPath}/chat-images`;
+/** iOS can move the app container on update, so only a photo's file name is stable. */
+export function resolveChatImages<T extends { messages: ChatMessage[] }>(
+  conversation: T,
+): T {
+  const resolve = (url: string) => {
+    const name = url.match(/^file:\/\/.*\/chat-images\/([\w-]+\.\w+)$/)?.[1];
+    return name ? `file://${directory()}/${name}` : url;
+  };
+  return {
+    ...conversation,
+    messages: conversation.messages.map(message =>
+      Array.isArray(message.content)
+        ? {
+            ...message,
+            content: message.content.map(part =>
+              part.type === 'image_url' && part.image_url
+                ? {
+                    ...part,
+                    image_url: {
+                      ...part.image_url,
+                      url: resolve(part.image_url.url),
+                    },
+                  }
+                : part,
+            ),
+          }
+        : message,
+    ),
+  };
+}
 export async function saveChatImage(uri: string): Promise<string> {
   await RNFS.mkdir(directory());
   const extension =

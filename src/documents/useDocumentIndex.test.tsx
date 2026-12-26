@@ -4,6 +4,10 @@ jest.mock('./documentStore', () => ({
   importTextDocument: jest.fn(),
   deleteDocument: jest.fn(),
 }));
+const mockRank = jest.fn();
+jest.mock('./useSemanticSearch', () => ({
+  useSemanticSearch: () => ({ rank: mockRank }),
+}));
 import React from 'react';
 import Renderer from 'react-test-renderer';
 import { useDocumentIndex, type DocumentController } from './useDocumentIndex';
@@ -28,6 +32,7 @@ function Harness() {
 }
 beforeEach(() => {
   jest.resetAllMocks();
+  mockRank.mockResolvedValue([]);
   (readDocuments as jest.Mock).mockResolvedValue(documents);
   (loadDocumentChunks as jest.Mock).mockResolvedValue(
     documents.map(document => ({
@@ -73,4 +78,19 @@ test('failed index restore retains the library so a broken document can be delet
   });
   expect(deleteDocument).toHaveBeenCalledWith(documents[0]);
   expect(controller.error).toBe('');
+});
+test('meaning matches are added when the words do not overlap', async () => {
+  await Renderer.act(async () => {
+    renderer = Renderer.create(<Harness />);
+  });
+  expect(
+    await controller.retrieve('How do plants eat?', ['document-one']),
+  ).toEqual([]);
+  mockRank.mockImplementation(async (_query, candidates) =>
+    candidates.map((chunk: object) => ({ ...chunk, score: 0.9 })),
+  );
+  const sources = await controller.retrieve('How do plants eat?', [
+    'document-one',
+  ]);
+  expect(sources.map(source => source.documentId)).toEqual(['document-one']);
 });
