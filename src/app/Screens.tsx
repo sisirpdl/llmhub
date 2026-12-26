@@ -729,7 +729,7 @@ const styles = StyleSheet.create({
   stack: { gap: 12 },
   section: { fontSize: 15, fontWeight: '600', marginTop: 12 },
   group: {
-    borderRadius: Platform.OS === 'ios' ? 12 : 20,
+    borderRadius: 12,
     borderWidth: StyleSheet.hairlineWidth,
     overflow: 'hidden',
   },
