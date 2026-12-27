@@ -57,6 +57,7 @@ export default function IOSAppShell({ app }: { app: AppController }) {
         style={[
           styles.navigation,
           { borderColor: colors.border, backgroundColor: colors.background },
+          app.route !== 'chat' && styles.plainNavigation,
         ]}
       >
         <IconButton
@@ -85,14 +86,7 @@ export default function IOSAppShell({ app }: { app: AppController }) {
               </Text>
               <Icon name="edit" color={colors.muted} size={14} />
             </Pressable>
-          ) : (
-            <Text
-              accessibilityRole="header"
-              style={[styles.title, { color: colors.text }]}
-            >
-              {title}
-            </Text>
-          )}
+          ) : null}
           {app.route === 'chat' ? (
             <Text
               numberOfLines={1}
@@ -207,6 +201,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  // The large title below names the page, so this bar needs no divider or title.
+  plainNavigation: { borderBottomWidth: 0 },
   spacer: { width: 48 },
   heading: { flex: 1, alignItems: 'center', paddingVertical: 8 },
   title: { fontSize: 17, fontWeight: '600' },
@@ -215,9 +211,8 @@ const styles = StyleSheet.create({
     fontSize: 34,
     fontWeight: '700',
     letterSpacing: 0.3,
-    paddingHorizontal: 22,
-    paddingTop: 16,
-    paddingBottom: 4,
+    paddingHorizontal: 20,
+    paddingBottom: 8,
   },
   tabBar: {
     flexDirection: 'row',
@@ -225,5 +220,5 @@ const styles = StyleSheet.create({
     paddingTop: 8,
   },
   tab: { flex: 1, minHeight: 48, alignItems: 'center', gap: 4 },
-  tabLabel: { fontSize: 10, fontWeight: '500' },
+  tabLabel: { fontSize: 11, fontWeight: '500' },
 });

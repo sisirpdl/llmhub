@@ -5,6 +5,7 @@ import {
   getAvailableSpace,
   metadataPath,
 } from '../models/modelStore';
+import { hasGGUFHeader } from '../models/ggufHeader';
 import {
   newImportId,
   readImportedModels,
@@ -123,7 +124,7 @@ export async function discardPartial() {
 export async function verifyGGUF(path: string, size: number, expected = '') {
   if (
     Number((await RNFS.stat(path)).size) !== size ||
-    (await RNFS.read(path, 4, 0, 'base64')) !== 'R0dVRg=='
+    !(await hasGGUFHeader(path))
   )
     throw new Error('This GGUF file is incomplete or invalid.');
   const hash = (await RNBlobUtil.fs.hash(path, 'sha256')).toLowerCase();

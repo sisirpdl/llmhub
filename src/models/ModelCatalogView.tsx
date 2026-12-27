@@ -263,7 +263,9 @@ export function ModelCard({
           </View>
           <View style={styles.detailRow}>
             <Text style={{ color: colors.muted }}>License</Text>
-            <Text style={{ color: colors.text }}>{model.license}</Text>
+            <Text style={[styles.detailValue, { color: colors.text }]}>
+              {model.license}
+            </Text>
           </View>
           {isVision(model) ? (
             <Text style={[styles.detailText, { color: colors.muted }]}>
@@ -365,6 +367,7 @@ export function ModelCatalogView({
         {onReceive ? (
           <View style={styles.receiveAction}>
             <Button
+              secondary
               label="Receive model nearby"
               icon="connected"
               colors={colors}
@@ -511,39 +514,40 @@ export function ModelPicker({
   );
 }
 const styles = StyleSheet.create({
-  modelMetadata: { fontSize: 12, lineHeight: 18, marginTop: 8 },
+  modelMetadata: { fontSize: 13, lineHeight: 18, marginTop: 6 },
   fingerprint: { gap: 4, marginTop: 8 },
   container: { flex: 1 },
-  receiveAction: { marginBottom: 12 },
-  catalog: { paddingHorizontal: 10, paddingBottom: 112 },
+  receiveAction: { marginBottom: 16 },
+  // Android needs room for the floating Find more models button.
+  catalog: {
+    paddingHorizontal: 16,
+    paddingBottom: Platform.OS === 'ios' ? 32 : 112,
+  },
   section: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingTop: 24,
-    paddingBottom: 20,
-    minHeight: 64,
+    paddingHorizontal: 4,
+    paddingTop: 16,
+    paddingBottom: 12,
   },
-  sectionTitle: { fontSize: 17, fontWeight: '500' },
+  sectionTitle: { fontSize: 17, fontWeight: '600' },
   sectionHint: { fontSize: 13, marginTop: 4 },
   empty: {
     fontSize: 14,
     lineHeight: 22,
-    paddingHorizontal: 10,
+    paddingHorizontal: 4,
     paddingBottom: 8,
   },
   card: {
     borderWidth: 1,
-    borderRadius: 26,
-    paddingHorizontal: 18,
-    paddingVertical: 16,
+    borderRadius: 20,
+    padding: 16,
     marginBottom: 12,
   },
   iosCard: {
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
-    marginHorizontal: 6,
   },
   cardHeading: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   name: { flex: 1, fontSize: 16, fontWeight: '500' },
@@ -570,8 +574,13 @@ const styles = StyleSheet.create({
     marginTop: 16,
     gap: 12,
   },
-  detailRow: { flexDirection: 'row', justifyContent: 'space-between' },
+  detailRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: 16,
+  },
   detailText: { fontSize: 13, lineHeight: 20 },
+  detailValue: { flexShrink: 1, textAlign: 'right' },
   source: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
   track: { height: 4, borderRadius: 4, overflow: 'hidden', marginTop: 16 },
   progress: { height: '100%' },
@@ -582,7 +591,7 @@ const styles = StyleSheet.create({
     gap: 10,
     padding: 16,
     borderTopWidth: StyleSheet.hairlineWidth,
-    marginTop: 20,
+    marginTop: 12,
   },
   storageText: { flex: 1, fontSize: 12, lineHeight: 19 },
   fab: {
@@ -617,7 +626,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    paddingVertical: 16,
+    paddingVertical: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
     flexWrap: 'wrap',
   },

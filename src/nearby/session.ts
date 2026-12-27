@@ -4,12 +4,14 @@ import type { ImportedModel } from '../models/importedModels';
 import type { Incoming, TransferFiles, TransferHttp, Host } from './native';
 import {
   CHUNK_BYTES,
+  MAX_WINDOW,
   PORT,
   chunkAAD,
   controlAAD,
   checkChunk,
   identifier,
   parseOffer,
+  parseWindow,
   totalBytes,
   type Offer,
 } from './protocol';
@@ -40,6 +42,7 @@ type Connection = {
   token: string;
   receiver: string;
   offer: Offer;
+  window: number;
 };
 type Sharing = {
   host: Host;
@@ -47,6 +50,7 @@ type Sharing = {
   offer: Offer;
   paths: string[];
   receiver?: string;
+  sent: number;
 };
 type Message = {
   action: string;
@@ -62,7 +66,7 @@ export class NearbySession {
   private counter = 0;
   private task: Promise<void> | null = null;
   private stopping: Promise<void> | null = null;
-  private incomingBusy = false;
+  private incoming = 0;
   private completed = false;
   private sharing: Sharing | null = null;
   private connection: Connection | null = null;
@@ -120,7 +124,7 @@ export class NearbySession {
           pairing.authorization,
         );
         this.guard(epoch);
-        this.sharing = { host, secret: pairing.secret, offer, paths };
+        this.sharing = { host, secret: pairing.secret, offer, paths, sent: 0 };
         await this.files
           .advertise(`LLMHub ${offerId.slice(0, 6)}`, PORT)
           .catch(() => {});
@@ -162,6 +166,7 @@ export class NearbySession {
         token,
         receiver,
         offer: null as unknown as Offer,
+        window: 1,
       };
       const data = await this.exchange(
         connection,
@@ -170,7 +175,11 @@ export class NearbySession {
       );
       const offer = parseOffer(data.offer);
       this.guard(epoch);
-      this.connection = { ...connection, offer };
+      this.connection = {
+        ...connection,
+        offer,
+        window: parseWindow(data.window),
+      };
       const partial = await storage.loadCheckpoint();
       this.guard(epoch);
       const bytes =
@@ -207,50 +216,18 @@ export class NearbySession {
         epoch,
       );
       for (const [index, artifact] of connection.offer.artifacts.entries()) {
-        let offset = positions[index];
-        while (offset < artifact.size) {
-          this.guard(epoch);
-          const length = Math.min(CHUNK_BYTES, artifact.size - offset);
-          const result = await this.exchange(
-            connection,
-            {
-              action: 'chunk',
-              receiver: connection.receiver,
-              offer: connection.offer.id,
-              artifact: index,
-              offset,
-              length,
-            },
-            epoch,
-          );
-          if (
-            typeof result.chunk !== 'string' ||
-            typeof result.requestId !== 'string'
-          )
-            throw new Error('Invalid chunk response.');
-          this.guard(epoch);
-          const written = await this.files.writeChunk(
-            storage.partialPath(checkpoint, index),
-            offset,
-            result.chunk,
-            connection.secret,
-            chunkAAD(
-              connection.offer.id,
-              index,
-              offset,
-              length,
-              result.requestId,
-            ),
-          );
-          if (written !== length)
-            throw new Error(
-              'Unexpected chunk size. Delete the partial transfer before retrying.',
-            );
-          offset += written;
-          bytes += written;
-          this.guard(epoch);
-          this.update({ bytes });
-        }
+        await this.receiveArtifact(
+          connection,
+          index,
+          artifact.size,
+          positions[index],
+          storage.partialPath(checkpoint, index),
+          epoch,
+          written => {
+            bytes += written;
+            this.update({ bytes });
+          },
+        );
       }
       this.update({ stage: 'verifying' });
       await storage.finish(checkpoint, this.register, () => this.valid(epoch));
@@ -278,6 +255,70 @@ export class NearbySession {
       if (this.valid(epoch))
         this.update({ stage: 'done', bytes: totalBytes(connection.offer) });
     });
+  }
+  /** Requests several chunks at once, but writes them strictly in file order. */
+  private async receiveArtifact(
+    connection: Connection,
+    index: number,
+    size: number,
+    start: number,
+    path: string,
+    epoch: number,
+    progress: (written: number) => void,
+  ) {
+    const inFlight: {
+      offset: number;
+      length: number;
+      result: Promise<Record<string, unknown>>;
+    }[] = [];
+    let next = start;
+    try {
+      while (next < size || inFlight.length) {
+        while (next < size && inFlight.length < connection.window) {
+          const offset = next,
+            length = Math.min(CHUNK_BYTES, size - offset);
+          const result = this.exchange(
+            connection,
+            {
+              action: 'chunk',
+              receiver: connection.receiver,
+              offer: connection.offer.id,
+              artifact: index,
+              offset,
+              length,
+            },
+            epoch,
+          );
+          // A failure is reported when its turn comes, not as an unhandled rejection.
+          result.catch(() => {});
+          inFlight.push({ offset, length, result });
+          next += length;
+        }
+        const { offset, length, result } = inFlight[0];
+        const { chunk, requestId } = await result;
+        inFlight.shift();
+        if (typeof chunk !== 'string' || typeof requestId !== 'string')
+          throw new Error('Invalid chunk response.');
+        this.guard(epoch);
+        const written = await this.files.writeChunk(
+          path,
+          offset,
+          chunk,
+          connection.secret,
+          chunkAAD(connection.offer.id, index, offset, length, requestId),
+        );
+        if (written !== length)
+          throw new Error(
+            'Unexpected chunk size. Delete the partial transfer before retrying.',
+          );
+        this.guard(epoch);
+        progress(written);
+      }
+    } catch (error) {
+      for (const id of this.requests) this.http.cancel(id);
+      await Promise.allSettled(inFlight.map(item => item.result));
+      throw error;
+    }
   }
   private async exchange(
     connection: Connection,
@@ -331,14 +372,22 @@ export class NearbySession {
     const sharing = this.sharing;
     if (!sharing || request.session !== sharing.host.session) return;
     if (
-      this.incomingBusy ||
+      this.incoming >= MAX_WINDOW ||
       request.method !== 'POST' ||
       request.path !== '/transfer'
     ) {
       await this.http.respond(request.id, 409, '{}').catch(() => {});
       return;
     }
-    this.incomingBusy = true;
+    this.incoming++;
+    // Free the slot before replying: the receiver may send its next chunk before
+    // the native respond() promise settles, and that chunk must not get a 409.
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      this.incoming--;
+    };
     const epoch = this.generation;
     let envelope: { id: string; cipher: string } | undefined;
     try {
@@ -360,7 +409,8 @@ export class NearbySession {
       if (!identifier(message.receiver)) throw new Error('Invalid receiver.');
       let data: Record<string, unknown> = {},
         chunk: string | undefined;
-      if (message.action === 'offer') data = { offer: sharing.offer };
+      if (message.action === 'offer')
+        data = { offer: sharing.offer, window: MAX_WINDOW };
       else {
         if (message.offer !== sharing.offer.id)
           throw new Error('Model offer changed. Pair again.');
@@ -370,6 +420,7 @@ export class NearbySession {
               'This sender is already paired with another receiver. Ask the sender to restart sharing.',
             );
           sharing.receiver = message.receiver;
+          sharing.sent = 0;
           data = { accepted: true };
         } else {
           if (sharing.receiver !== message.receiver)
@@ -390,13 +441,16 @@ export class NearbySession {
             );
             this.guard(epoch);
             data = { requestId: envelope.id };
-            const bytes =
+            // Chunks finish out of order; never move the progress backwards.
+            sharing.sent = Math.max(
+              sharing.sent,
               sharing.offer.artifacts
                 .slice(0, artifact)
                 .reduce((a, b) => a + b.size, 0) +
-              offset +
-              length;
-            this.update({ bytes });
+                offset +
+                length,
+            );
+            this.update({ bytes: sharing.sent });
           } else if (message.action === 'complete') {
             data = { complete: true };
             this.completed = true;
@@ -410,6 +464,7 @@ export class NearbySession {
         controlAAD('response', envelope.id),
       );
       this.guard(epoch);
+      release();
       await this.http.respond(
         request.id,
         200,
@@ -432,6 +487,7 @@ export class NearbySession {
             sharing.secret,
             controlAAD('response', envelope.id),
           );
+          release();
           await this.http.respond(request.id, 200, JSON.stringify({ cipher }));
         } catch {
           await this.http.respond(request.id, 400, '{}').catch(() => {});
@@ -440,7 +496,7 @@ export class NearbySession {
         await this.http.respond(request.id, 400, '{}').catch(() => {});
       }
     } finally {
-      this.incomingBusy = false;
+      release();
     }
   }
   stop(): Promise<void> {
@@ -463,6 +519,20 @@ export class NearbySession {
       });
     this.stopping = task;
     return task;
+  }
+  /** Clears the result of a finished session so a new one can start. */
+  reset() {
+    if (this.task || this.stopping || this.sharing) return;
+    this.connection = null;
+    this.completed = false;
+    this.update({
+      stage: 'idle',
+      bytes: 0,
+      error: undefined,
+      offer: undefined,
+      host: undefined,
+      secret: undefined,
+    });
   }
   async discard() {
     if (this.task || this.stopping || this.sharing) return;

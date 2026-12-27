@@ -11,6 +11,7 @@ import {
   saveImportedModels,
   validateRemoteUrl,
 } from './importedModels';
+import { hasGGUFHeader } from './ggufHeader';
 import type { HubDetails } from './huggingFace';
 jest.mock('@react-native-async-storage/async-storage', () => ({
   __esModule: true,
@@ -27,7 +28,6 @@ jest.mock('react-native-fs', () => ({
     exists: jest.fn().mockResolvedValue(false),
     mkdir: jest.fn().mockResolvedValue(undefined),
     stat: jest.fn().mockResolvedValue({ size: 1000 }),
-    read: jest.fn().mockResolvedValue('R0dVRg=='),
     moveFile: jest.fn().mockResolvedValue(undefined),
     unlink: jest.fn().mockResolvedValue(undefined),
     writeFile: jest.fn().mockResolvedValue(undefined),
@@ -35,6 +35,7 @@ jest.mock('react-native-fs', () => ({
     stopDownload: jest.fn(),
   },
 }));
+jest.mock('./ggufHeader', () => ({ hasGGUFHeader: jest.fn() }));
 jest.mock('react-native-blob-util', () => ({
   __esModule: true,
   default: { fs: { hash: jest.fn().mockResolvedValue('b'.repeat(64)) } },
@@ -49,7 +50,7 @@ jest.mock('@react-native-documents/picker', () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   (RNFS.exists as jest.Mock).mockResolvedValue(false);
-  (RNFS.read as jest.Mock).mockResolvedValue('R0dVRg==');
+  (hasGGUFHeader as jest.Mock).mockResolvedValue(true);
   (RNFS.getFSInfo as jest.Mock).mockResolvedValue({
     freeSpace: 10_000_000_000,
   });
@@ -105,7 +106,7 @@ test('checks GGUF magic and checksum before committing, and sends no HF token to
   );
   expect(RNFS.moveFile).toHaveBeenCalled();
   (RNFS.moveFile as jest.Mock).mockClear();
-  (RNFS.read as jest.Mock).mockResolvedValue('PGh0bWw=');
+  (hasGGUFHeader as jest.Mock).mockResolvedValue(false);
   await expect(downloadImport(model, jest.fn(), jest.fn())).rejects.toThrow(
     'not a GGUF',
   );

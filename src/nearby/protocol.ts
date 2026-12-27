@@ -2,6 +2,13 @@ import type { ModelManifest } from '../models/modelCatalog';
 import type { VisionManifest } from '../models/visionCatalog';
 export const CHUNK_BYTES = 256 * 1024;
 export const PORT = 8081;
+/** Chunks a sender serves at once. Native transports accept a few more peers. */
+export const MAX_WINDOW = 6;
+/** Older senders don't announce a window and only answer one request at a time. */
+export const parseWindow = (value: unknown) =>
+  Number.isInteger(value) && (value as number) >= 1
+    ? Math.min(value as number, MAX_WINDOW)
+    : 1;
 export type Artifact = { name: string; size: number; sha256: string };
 export type Offer = {
   version: 1;
