@@ -111,7 +111,6 @@ export function ModelCard({
       style={[
         styles.card,
         { backgroundColor: colors.surface, borderColor: colors.border },
-        Platform.OS === 'ios' && styles.iosCard,
       ]}
     >
       <View style={styles.cardHeading}>
@@ -540,14 +539,10 @@ const styles = StyleSheet.create({
     paddingBottom: 8,
   },
   card: {
-    borderWidth: 1,
-    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
     padding: 16,
     marginBottom: 12,
-  },
-  iosCard: {
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
   },
   cardHeading: { flexDirection: 'row', gap: 10, alignItems: 'center' },
   name: { flex: 1, fontSize: 16, fontWeight: '500' },
@@ -562,7 +557,7 @@ const styles = StyleSheet.create({
   mainAction: { flex: 1 },
   working: {
     minHeight: 48,
-    borderRadius: 18,
+    borderRadius: 14,
     flexDirection: 'row',
     gap: 8,
     alignItems: 'center',

@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import {
   AppState,
   Linking,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -465,13 +464,13 @@ const s = StyleSheet.create({
     paddingHorizontal: 13,
     paddingVertical: 10,
     borderWidth: 1,
-    borderRadius: Platform.OS === 'ios' ? 12 : 20,
+    borderRadius: 12,
   },
   file: {
     padding: 14,
     gap: 10,
     borderWidth: 1,
-    borderRadius: Platform.OS === 'ios' ? 14 : 16,
+    borderRadius: 14,
   },
   disabled: { opacity: 0.5 },
   empty: { paddingVertical: 16, gap: 10 },

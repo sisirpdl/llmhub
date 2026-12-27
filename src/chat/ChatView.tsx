@@ -272,7 +272,6 @@ export function ChatView({
         style={[
           styles.composer,
           { backgroundColor: colors.input, borderColor: colors.border },
-          Platform.OS === 'ios' && styles.iosComposer,
         ]}
       >
         {chat.imageUri ? (
@@ -514,11 +513,10 @@ const styles = StyleSheet.create({
   composer: {
     marginHorizontal: 16,
     marginBottom: 8,
-    borderRadius: 24,
+    borderRadius: 20,
     borderWidth: StyleSheet.hairlineWidth,
     padding: 8,
   },
-  iosComposer: { borderRadius: 20 },
   input: {
     textAlignVertical: 'top',
     fontSize: 17,
