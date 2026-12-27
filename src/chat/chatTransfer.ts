@@ -105,14 +105,14 @@ export async function importChatFile(): Promise<{
   document: ChatDocument;
   images: string[];
 } | null> {
-  const { pick, keepLocalCopy } =
+  const { pick, keepLocalCopy, types } =
     require('@react-native-documents/picker') as typeof import('@react-native-documents/picker');
   let copy: string | undefined;
   const images: string[] = [];
   try {
     // Some Android providers label JSON as plain text or octet-stream. Validate bytes, not MIME alone.
     const [selected] = await pick({
-      type: ['*/*'],
+      type: [types.allFiles], // Platform-specific: iOS greys out every file for '*/*'.
       mode: 'import',
       allowMultiSelection: false,
     });

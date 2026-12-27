@@ -17,6 +17,7 @@ jest.mock('@react-native-documents/picker', () => ({
   saveDocuments: jest.fn(),
   isErrorWithCode: (e: { code?: string }) => !!e?.code,
   errorCodes: { OPERATION_CANCELED: 'OPERATION_CANCELED' },
+  types: { allFiles: 'public.item' },
 }));
 jest.mock('@react-native-async-storage/async-storage', () => ({
   __esModule: true,
@@ -58,6 +59,12 @@ test('imports the exact OpenAI shape without identifiers or app fields in messag
   expect(result!.document).toEqual(document);
   expect(result!.images).toEqual([]);
   expect(RNFS.unlink).toHaveBeenCalledWith('/cache/import.json');
+});
+test("asks the picker for the platform's own any-file type", async () => {
+  await importChatFile();
+  expect(pick).toHaveBeenCalledWith(
+    expect.objectContaining({ type: ['public.item'] }),
+  );
 });
 test('exports a single JSON document with no app metadata and cleans staging', async () => {
   expect(await exportChat(document, 'Plant lesson')).toBe(true);
