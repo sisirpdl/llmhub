@@ -4,6 +4,12 @@ Android's main sidebar provides **Report an issue**. iOS provides it in the head
 
 **Save draft** writes one draft to private AsyncStorage. Closing a changed form asks before discarding unsaved edits. **Submit report** saves the draft first and sends it over HTTPS to the configured Supabase Edge Function. Success appears only after a matching server receipt; the saved draft is then cleared. Failed submissions keep the draft for explicit retry. Old drafts are never uploaded automatically.
 
+## Feedback popup
+
+At least 7 days after someone first opens the app, the next launch asks "How is LLMHub working for you?". On Android, a good answer opens the Google Play listing and a bad answer opens a private feedback form. iOS has no App Store listing yet, so both answers open the form. People updating from a version without this popup start their 7 days at the first launch after the update. "Not now" allows one more ask after 30 days; any other answer ends it.
+
+Feedback uses the same endpoint, table, hourly cap and 30-day deletion as issue reports. Find it in Supabase's `issue_reports` table by the title `App feedback`. App details are optional and off by default. Unsent feedback is not saved as a draft.
+
 ## Configure and deploy
 
 The path is `IssueReportSheet → submit-issue-report Edge Function → private issue_reports table`. No Supabase SDK or new native dependency is required.
