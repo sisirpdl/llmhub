@@ -33,6 +33,7 @@ import { HuggingFaceTokenSettings } from '../settings/HuggingFaceTokenSettings';
 import { NearbyTransferSheet } from '../nearby/NearbyTransferSheet';
 import { LanSettings } from '../lan/LanSettings';
 import { DocumentLibraryView } from '../documents/DocumentLibraryView';
+import { SearchModelPicker } from '../documents/SearchModelPicker';
 export function ScreenContent({ app }: { app: AppController }) {
   const { colors, models, chat } = app;
   const [responseDraft, setResponseDraft] = useState<IssueDraft>();
@@ -75,6 +76,11 @@ export function ScreenContent({ app }: { app: AppController }) {
             colors={colors}
             disabled={chat.sending || Boolean(app.transfer)}
             onPickerStateChange={models.setExternalUIActive}
+          />
+          <SearchModelPicker
+            search={app.documents.search}
+            colors={colors}
+            disabled={chat.sending || Boolean(app.transfer)}
           />
         </ScrollView>
       ) : app.route === 'nearby' ? (
