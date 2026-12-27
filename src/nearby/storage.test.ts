@@ -12,6 +12,7 @@ import {
   verifyGGUF,
   type Checkpoint,
 } from './storage';
+import { hasGGUFHeader } from '../models/ggufHeader';
 import { SUPPORTED_MODELS } from '../models/modelCatalog';
 jest.mock('react-native-fs', () => ({
   __esModule: true,
@@ -20,7 +21,6 @@ jest.mock('react-native-fs', () => ({
     exists: jest.fn(),
     readFile: jest.fn(),
     writeFile: jest.fn(),
-    read: jest.fn(),
     mkdir: jest.fn(),
     stat: jest.fn(),
     getFSInfo: jest.fn(),
@@ -29,6 +29,7 @@ jest.mock('react-native-fs', () => ({
     readDir: jest.fn(),
   },
 }));
+jest.mock('../models/ggufHeader', () => ({ hasGGUFHeader: jest.fn() }));
 jest.mock('react-native-blob-util', () => ({
   __esModule: true,
   default: { fs: { hash: jest.fn() } },
@@ -73,7 +74,7 @@ beforeEach(() => {
   (RNFS.getFSInfo as jest.Mock).mockResolvedValue({
     freeSpace: 10 * 1024 ** 3,
   });
-  (RNFS.read as jest.Mock).mockResolvedValue('R0dVRg==');
+  (hasGGUFHeader as jest.Mock).mockResolvedValue(true);
   (RNBlobUtil.fs.hash as jest.Mock).mockResolvedValue('b'.repeat(64));
   (AsyncStorage.getItem as jest.Mock).mockResolvedValue(null);
 });
@@ -131,9 +132,9 @@ test('bad size, GGUF header or checksum blocks import', async () => {
     verifyGGUF(partial, CHUNK_BYTES + 8, 'b'.repeat(64)),
   ).rejects.toThrow('incomplete');
   (RNFS.stat as jest.Mock).mockResolvedValue({ size: CHUNK_BYTES + 8 });
-  (RNFS.read as jest.Mock).mockResolvedValue('html');
+  (hasGGUFHeader as jest.Mock).mockResolvedValue(false);
   await expect(verifyGGUF(partial, CHUNK_BYTES + 8)).rejects.toThrow('invalid');
-  (RNFS.read as jest.Mock).mockResolvedValue('R0dVRg==');
+  (hasGGUFHeader as jest.Mock).mockResolvedValue(true);
   await expect(
     verifyGGUF(partial, CHUNK_BYTES + 8, 'c'.repeat(64)),
   ).rejects.toThrow('Checksum');

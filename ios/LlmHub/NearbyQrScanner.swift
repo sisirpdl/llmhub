@@ -56,7 +56,7 @@ private final class PairingScannerController: UIViewController, AVCaptureMetadat
 }
 
 @objc(NearbyQrScanner)
-class NearbyQrScanner: NSObject, RCTBridgeModule {
+class NearbyQrScanner: NSObject {
   static func moduleName() -> String! { "NearbyQrScanner" }
   static func requiresMainQueueSetup() -> Bool { true }
   private var pending = false

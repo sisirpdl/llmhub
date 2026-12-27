@@ -5,7 +5,11 @@ import { AppState } from 'react-native';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 import type { TokenData, RNLlamaOAICompatibleMessage } from 'llama.rn';
 import type { ChatEngine } from '../lan/protocol';
-import { saveChatImage, removeChatImages } from './attachments';
+import {
+  saveChatImage,
+  removeChatImages,
+  resolveChatImages,
+} from './attachments';
 import {
   defaultsFor,
   validateSettings,
@@ -135,6 +139,10 @@ export function useChatController({
             ? migrateHistory(old, initialModel.current, true)
             : { currentId: '', conversations: [] };
         }
+        data = {
+          ...data,
+          conversations: data.conversations.map(resolveChatImages),
+        };
         if (!data.conversations.length) {
           const c = fresh(initialModel.current);
           data = { currentId: c.id, conversations: [c] };

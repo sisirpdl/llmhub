@@ -7,7 +7,13 @@ import {
 } from 'crypto';
 import { NearbySession } from './session';
 import type { TransferFiles, TransferHttp, Incoming } from './native';
-import { CHUNK_BYTES, controlAAD, chunkAAD } from './protocol';
+import {
+  CHUNK_BYTES,
+  MAX_WINDOW,
+  controlAAD,
+  chunkAAD,
+  parseWindow,
+} from './protocol';
 import * as storage from './storage';
 jest.mock('./storage', () => ({
   makeOffer: jest.fn(),
@@ -75,6 +81,7 @@ let sender: NearbySession,
   senderFiles: TransferFiles,
   receiverFiles: TransferFiles;
 let receiverHttp: TransferHttp;
+let senderHttp: TransferHttp;
 let register: jest.Mock;
 let responses: Map<
   string,
@@ -104,7 +111,7 @@ beforeEach(() => {
       if (valid()) await callback({ id: 'import-1-abc' });
     },
   );
-  const senderHttp: TransferHttp = {
+  senderHttp = {
     startWithAuthorization: jest.fn(async () => ({
       url: 'http://192.168.1.10:8081',
       token: '2'.repeat(48),
@@ -171,6 +178,18 @@ test('two sessions transfer exact bounded chunks and import only after verificat
     expect(call[2]).not.toBe(secret);
     expect(call[4]).not.toContain('"action"');
   }
+});
+test('the next chunk is accepted while the previous native reply is still settling', async () => {
+  await pair();
+  const original = (senderHttp.respond as jest.Mock).getMockImplementation()!;
+  (senderHttp.respond as jest.Mock).mockImplementation(async (...args) => {
+    await original(...args);
+    // The receiver already has the reply; native resolves the promise later.
+    await new Promise<void>(resolve => setTimeout(() => resolve(), 20));
+  });
+  await receiver.receive();
+  expect(receiver.state.error).toBeUndefined();
+  expect(receiver.state.stage).toBe('done');
 });
 test('resumes at the existing complete chunk, including tail-only transfers', async () => {
   await pair();
@@ -329,4 +348,91 @@ test('AES combined layout and AAD reject wrong keys, offsets, or directions', ()
   expect(() =>
     open(cipher, secret, chunkAAD(offer.id, 0, 8, 8, 'req')),
   ).toThrow();
+});
+describe('several chunks at once', () => {
+  const chunks = 10;
+  const large = {
+    ...offer,
+    artifacts: [{ ...offer.artifacts[0], size: CHUNK_BYTES * chunks }],
+  };
+  let active: number, peak: number;
+  beforeEach(() => {
+    active = 0;
+    peak = 0;
+    (storage.makeOffer as jest.Mock).mockResolvedValue({
+      offer: large,
+      paths: ['/docs/models/model.gguf'],
+    });
+    (storage.prepare as jest.Mock).mockResolvedValue({
+      version: 1,
+      id: 'import-1-abc',
+      offer: large,
+    });
+    // Later chunks are ready first, so replies arrive out of order.
+    (senderFiles.readChunk as jest.Mock).mockImplementation(
+      async (_path, position, length, s, aad) => {
+        peak = Math.max(peak, ++active);
+        await new Promise<void>(resolve =>
+          setTimeout(
+            () => resolve(),
+            (MAX_WINDOW - ((position / CHUNK_BYTES) % MAX_WINDOW)) * 3,
+          ),
+        );
+        active--;
+        return seal(Buffer.alloc(length, 9), s, aad);
+      },
+    );
+  });
+  const written = () =>
+    (receiverFiles.writeChunk as jest.Mock).mock.calls.map(
+      call => call[1] / CHUNK_BYTES,
+    );
+  test('fills the window and still writes in file order', async () => {
+    await pair();
+    await receiver.receive();
+    expect(receiver.state.error).toBeUndefined();
+    expect(receiver.state.stage).toBe('done');
+    expect(peak).toBe(MAX_WINDOW);
+    expect(written()).toEqual([...Array(chunks).keys()]);
+  });
+  test('asks an older sender for one chunk at a time', async () => {
+    const original = (
+      senderFiles.sealText as jest.Mock
+    ).getMockImplementation()!;
+    (senderFiles.sealText as jest.Mock).mockImplementation((text, s, aad) => {
+      const data = JSON.parse(text);
+      Reflect.deleteProperty(data, 'window');
+      return original(JSON.stringify(data), s, aad);
+    });
+    await pair();
+    await receiver.receive();
+    expect(receiver.state.stage).toBe('done');
+    expect(peak).toBe(1);
+  });
+  test('a failed chunk keeps only the complete chunks before it', async () => {
+    const original = (
+      senderFiles.readChunk as jest.Mock
+    ).getMockImplementation()!;
+    (senderFiles.readChunk as jest.Mock).mockImplementation((...args) =>
+      args[1] === CHUNK_BYTES * 3
+        ? Promise.reject(new Error('Read failed'))
+        : original(...args),
+    );
+    await pair();
+    await receiver.receive();
+    expect(receiver.state.stage).toBe('error');
+    expect(receiver.state.error).toContain('Read failed');
+    expect(written()).toEqual([0, 1, 2]);
+    expect(register).not.toHaveBeenCalled();
+  });
+});
+test('window announcements are bounded and default to one', () => {
+  expect([undefined, 0, 2.5, '4', 3, 99].map(parseWindow)).toEqual([
+    1,
+    1,
+    1,
+    1,
+    3,
+    MAX_WINDOW,
+  ]);
 });

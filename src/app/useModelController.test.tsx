@@ -8,7 +8,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 import React from 'react';
 import Renderer from 'react-test-renderer';
 import { AppState } from 'react-native';
-import { initLlama } from 'llama.rn';
+import { getBackendDevicesInfo, initLlama } from 'llama.rn';
 import {
   useModelController,
   CATALOG,
@@ -52,6 +52,7 @@ let renderer: Renderer.ReactTestRenderer;
 let lifecycle: (state: string) => void;
 beforeEach(async () => {
   jest.clearAllMocks();
+  (getBackendDevicesInfo as jest.Mock).mockResolvedValue([]);
   Object.defineProperty(AppState, 'currentState', {
     value: 'active',
     configurable: true,
@@ -143,6 +144,58 @@ test('discards a load completed after the app leaves the foreground', async () =
   });
   expect(active.release).toHaveBeenCalledTimes(1);
   expect(models.context).toBeNull();
+});
+test.each([
+  { gpu: false, metal: true, results: [true], expected: [false] },
+  { gpu: true, metal: true, results: [true], expected: [true] },
+  { gpu: true, metal: true, results: [false, true], expected: [true, false] },
+  { gpu: true, metal: false, results: [true], expected: [false] },
+])(
+  'loads the vision projector on a working backend (gpu: $gpu, metal: $metal, tries: $expected)',
+  async ({ gpu, metal, results, expected }) => {
+    (getBackendDevicesInfo as jest.Mock).mockResolvedValue([
+      { type: 'gpu', metadata: { supportsMTLGPUFamilyApple7: metal } },
+    ]);
+    const native = { ...context(), gpu };
+    results.forEach(value =>
+      native.initMultimodal.mockResolvedValueOnce(value),
+    );
+    (initLlama as jest.Mock).mockResolvedValueOnce(native);
+    await Renderer.act(async () => {
+      expect(await models.load(SUPPORTED_VISION_MODELS[0])).toBe(true);
+    });
+    expect(
+      native.initMultimodal.mock.calls.map(([options]) => options.use_gpu),
+    ).toEqual(expected);
+  },
+);
+test('a vision model fails to load when neither backend accepts the projector', async () => {
+  (getBackendDevicesInfo as jest.Mock).mockResolvedValue([
+    { type: 'gpu', metadata: { supportsMTLGPUFamilyApple7: true } },
+  ]);
+  const native = { ...context(), gpu: true };
+  native.initMultimodal.mockResolvedValue(false);
+  (initLlama as jest.Mock).mockResolvedValueOnce(native);
+  const vision = SUPPORTED_VISION_MODELS[0];
+  await Renderer.act(async () => {
+    expect(await models.load(vision)).toBe(false);
+  });
+  expect(native.release).toHaveBeenCalledTimes(1);
+  expect(models.states[vision.id]).toBe('load-failed');
+  expect(models.errors[vision.id]).toContain('projector');
+});
+test('a system prompt does not interrupt loading or unload the model', async () => {
+  const native = context();
+  (initLlama as jest.Mock).mockImplementationOnce(async () => {
+    lifecycle('inactive');
+    return native;
+  });
+  await Renderer.act(async () => {
+    expect(await models.load(CATALOG[0])).toBe(true);
+  });
+  await Renderer.act(async () => lifecycle('inactive'));
+  expect(native.release).not.toHaveBeenCalled();
+  expect(models.context).toBe(native);
 });
 test('downloads the declared vision projector as a separate verified artifact', async () => {
   await Renderer.act(async () => {

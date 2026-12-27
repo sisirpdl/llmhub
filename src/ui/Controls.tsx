@@ -35,7 +35,11 @@ export function IconButton({
       disabled={disabled}
       onPress={onPress}
       android_ripple={{ color: colors.border, borderless: true }}
-      style={[s.iconButton, disabled && s.disabled]}
+      style={({ pressed }) => [
+        s.iconButton,
+        pressed && Platform.OS === 'ios' && s.pressed,
+        disabled && s.disabled,
+      ]}
     >
       <Icon
         name={name}
@@ -52,6 +56,7 @@ export function Button({
   disabled = false,
   green = false,
   destructive = false,
+  secondary = false,
 }: {
   label: string;
   icon?: IconName;
@@ -60,11 +65,14 @@ export function Button({
   disabled?: boolean;
   green?: boolean;
   destructive?: boolean;
+  secondary?: boolean;
 }) {
   const foreground = destructive
     ? colors.danger
     : green
     ? colors.green
+    : secondary
+    ? colors.accent
     : colors.onPrimary;
   return (
     <Pressable
@@ -74,20 +82,25 @@ export function Button({
       disabled={disabled}
       onPress={onPress}
       android_ripple={{ color: colors.border }}
-      style={[
+      style={({ pressed }) => [
         s.button,
         {
           backgroundColor: destructive
             ? colors.dangerSurface
             : green
             ? colors.greenSurface
+            : secondary
+            ? colors.elevated
             : colors.primary,
           borderColor: destructive
             ? colors.danger
             : green
             ? colors.green
+            : secondary
+            ? colors.border
             : colors.primary,
         },
+        pressed && Platform.OS === 'ios' && s.pressed,
         disabled && s.disabled,
       ]}
     >
@@ -186,17 +199,24 @@ export const s = StyleSheet.create({
     borderRadius: 24,
   },
   disabled: { opacity: 0.4 },
+  pressed: { opacity: 0.6 },
   button: {
     minHeight: 48,
-    borderRadius: Platform.OS === 'ios' ? 14 : 18,
+    borderRadius: 14,
     borderWidth: 1,
     flexDirection: 'row',
     gap: 10,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 20,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
   },
-  buttonText: { fontSize: 16, fontWeight: '500' },
+  buttonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    flexShrink: 1,
+    textAlign: 'center',
+  },
   modal: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { flex: 1 },
   sheet: {
@@ -219,7 +239,7 @@ export const s = StyleSheet.create({
     paddingRight: 8,
     paddingVertical: 12,
   },
-  sheetTitle: { fontSize: 21, fontWeight: '500' },
+  sheetTitle: { fontSize: 20, fontWeight: '600', flexShrink: 1 },
   shrink: { flexShrink: 1 },
-  sheetContent: { paddingHorizontal: 20, paddingBottom: 12, gap: 16 },
+  sheetContent: { paddingHorizontal: 20, paddingBottom: 16, gap: 16 },
 });

@@ -7,6 +7,7 @@ import {
   type DocumentChunk,
   type DocumentRecord,
 } from './documentIndex';
+import { deleteVectors } from './vectorStore';
 import { extractPdf, checkImport, type ImportControl } from './pdfText';
 
 export type PickedTextDocument = {
@@ -31,7 +32,7 @@ function isDocument(value: unknown): value is DocumentRecord {
       /^document-[a-z0-9-]+$/i.test(document.id) &&
       typeof document.name === 'string' &&
       typeof document.path === 'string' &&
-      document.path.startsWith(`${DIRECTORY}/`) &&
+      /\/documents\/(?!\.{1,2}$)[^/]+$/.test(document.path) &&
       typeof document.contentHash === 'string' &&
       /^[a-f0-9]{64}$/i.test(document.contentHash) &&
       Number.isFinite(document.size) &&
@@ -45,7 +46,12 @@ export async function readDocuments(): Promise<DocumentRecord[]> {
   const data: unknown = JSON.parse(value);
   if (!Array.isArray(data) || !data.every(isDocument))
     throw new Error('Saved documents could not be restored.');
-  return data;
+  // iOS can move the app container on update or reinstall, so only the file
+  // name of a saved path is stable.
+  return data.map(document => ({
+    ...document,
+    path: `${DIRECTORY}/${document.path.split('/').pop()}`,
+  }));
 }
 
 async function saveDocuments(documents: DocumentRecord[]): Promise<void> {
@@ -165,6 +171,7 @@ export async function deleteDocument(document: DocumentRecord): Promise<void> {
   for (const path of [document.path, indexPath(document)]) {
     if (await RNFS.exists(path)) await RNFS.unlink(path);
   }
+  await deleteVectors(document);
 }
 
 export async function loadDocumentChunks(

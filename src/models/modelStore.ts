@@ -17,7 +17,7 @@ export async function downloadVerifiedArtifact(
   onProgress: (progress: DownloadProgress) => void,
   token = '',
 ): Promise<string> {
-  if ((await getAvailableSpace()) < artifact.byteSize + SAFETY_MARGIN_BYTES) throw new Error('Not enough free space for the vision model and projector.')
+  if ((await getAvailableSpace()) < artifact.byteSize + SAFETY_MARGIN_BYTES) throw new Error('Not enough free space. Free some storage and retry.')
   await RNFS.mkdir(MODEL_DIRECTORY)
   const finalPath = artifactPath(artifact.fileName)
   const temporaryPath = `${finalPath}.part`

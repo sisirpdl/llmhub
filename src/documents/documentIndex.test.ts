@@ -2,6 +2,7 @@ import {
   chunkMarkdown,
   chunkPdfPages,
   formatRetrievedContext,
+  mergeRankings,
   retrieveChunks,
 } from './documentIndex';
 
@@ -67,4 +68,63 @@ test('PDF chunks retain page provenance and never cross page boundaries', () => 
   expect(formatRetrievedContext(results)).toContain(
     '[Source 1: Biology.pdf · page 3]',
   );
+});
+
+const filler = (topic: string) =>
+  `The ${topic} of the building is described in the section and it is what the team does for the residents of the area. `.repeat(
+    8,
+  );
+const lease = chunkMarkdown(
+  { ...document, name: 'Lease.md' },
+  `# Lease guide\n\n${['lobby', 'garden', 'garage', 'roof', 'gym', 'pool']
+    .map(filler)
+    .join(
+      '\n\n',
+    )}\n\n## Ending the lease\n\nTenants may terminate early by paying a fee of 450 dollars.\n\n## Pets\n\nDogs under 20 kg are allowed.\n\n## Refund window\n\nRequests are accepted for 30 days.`,
+);
+
+test.each([
+  ['What is the fee for terminating early?', '450 dollars'],
+  ['Can I have a dog in the building?', 'Dogs under 20 kg'],
+  ['What is the refund window?', '30 days'],
+])('common words do not outrank the answer: %s', (question, answer) => {
+  expect(retrieveChunks(question, lease)[0].text).toContain(answer);
+});
+
+test('matches the separate words of hyphenated terms', () => {
+  const chunks = chunkMarkdown(
+    document,
+    'Password-protected files are rejected.\n\nOther files are accepted.',
+  );
+  expect(retrieveChunks('password protected', chunks)[0].text).toContain(
+    'rejected',
+  );
+});
+
+test.each([
+  [
+    'Nepali',
+    'राजधानी कुन हो?',
+    'नेपालको राजधानी काठमाडौं हो।',
+    'सगरमाथा अग्लो हिमाल हो।',
+  ],
+  ['Russian', 'Где столица?', 'Москва — столица страны.', 'Река течёт на юг.'],
+  ['Arabic', 'ما هي العاصمة', 'العاصمة هي القاهرة', 'النهر طويل جدا'],
+  ['Chinese', '首都是哪里', '中国的首都是北京。', '长江很长。'],
+  ['Thai', 'เมืองหลวง', 'กรุงเทพเป็นเมืองหลวง', 'แม่น้ำยาวมาก'],
+])('retrieves %s text', (_language, question, answer, other) => {
+  const chunks = chunkMarkdown(document, `${other}\n\n${answer}`);
+  expect(retrieveChunks(question, chunks)[0].text).toBe(answer);
+});
+
+test('merging favors passages found by both searches and keeps exact matches', () => {
+  const chunk = (id: string) => ({ ...lease[0], id, score: 1 });
+  const merged = mergeRankings(
+    [
+      [chunk('exact'), chunk('shared')],
+      [chunk('meaning'), chunk('shared'), chunk('far')],
+    ],
+    3,
+  );
+  expect(merged.map(item => item.id)).toEqual(['shared', 'exact', 'meaning']);
 });

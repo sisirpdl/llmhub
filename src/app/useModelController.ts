@@ -1,6 +1,6 @@
 import { showDialog } from '../ui/Popups';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform } from 'react-native';
 import { getBackendDevicesInfo, initLlama, type LlamaContext } from 'llama.rn';
 import RNFS from 'react-native-fs';
 import RNBlobUtil from 'react-native-blob-util';
@@ -49,6 +49,38 @@ export const CATALOG: (ModelManifest | VisionManifest)[] = [
 ];
 export const isVision = (model: ModelManifest): model is VisionManifest =>
   'kind' in model && model.kind === 'vision';
+
+/**
+ * On iOS, llama.rn reports `gpu: true` even when it put every layer on the CPU
+ * because Metal is unsupported (older iPhones, the simulator). Loading the
+ * projector on that GPU can crash the app, so check the GPU family as well.
+ */
+async function canUseGpu(context: LlamaContext): Promise<boolean> {
+  if (!context.gpu || Platform.OS !== 'ios') return context.gpu;
+  const devices = await getBackendDevicesInfo().catch(() => []);
+  return devices.some(
+    device => device.metadata?.supportsMTLGPUFamilyApple7 === true,
+  );
+}
+
+/**
+ * llama.rn asks for the GPU by default, even if the model itself fell back to CPU.
+ * Follow the model's backend, and retry on CPU if the GPU projector fails.
+ */
+async function loadProjector(
+  context: LlamaContext,
+  model: VisionManifest,
+): Promise<boolean> {
+  const start = (useGpu: boolean) =>
+    context
+      .initMultimodal({
+        path: artifactPath(model.projectorFileName),
+        use_gpu: useGpu,
+        image_max_tokens: 512,
+      })
+      .catch(() => false);
+  return ((await canUseGpu(context)) && (await start(true))) || start(false);
+}
 
 export function useModelController(options?: {
   contextLengthFor?: (model: ModelManifest) => number;
@@ -183,6 +215,9 @@ export function useModelController(options?: {
 
   useEffect(() => {
     const background = AppState.addEventListener('change', next => {
+      // iOS reports 'inactive' for system prompts and Control Center. The app is
+      // still visible, so only 'background' should cancel a load or unload a model.
+      if (next === 'inactive') return;
       foreground.current = next === 'active';
       if (next !== 'active' && !externalUI.current) {
         operation.current += 1;
@@ -337,14 +372,10 @@ export function useModelController(options?: {
         model: modelPath(item),
         n_ctx: contextLength,
       });
-      if (
-        isVision(item) &&
-        !(await next.initMultimodal({
-          path: artifactPath(item.projectorFileName),
-          image_max_tokens: 512,
-        }))
-      )
-        throw new Error('The vision projector could not be loaded.');
+      if (isVision(item) && !(await loadProjector(next, item)))
+        throw new Error(
+          'The vision projector could not be loaded. It may not match this model, or the phone may be low on memory.',
+        );
       setLoadDuration(Date.now() - start);
       const smokeStart = Date.now();
       const result = await next.completion({

@@ -6,7 +6,10 @@ import {
   readDocuments,
   type PickedTextDocument,
 } from './documentStore';
+import { useSemanticSearch } from './useSemanticSearch';
 import {
+  HEADING_ONLY,
+  mergeRankings,
   retrieveChunks,
   type DocumentChunk,
   type DocumentRecord,
@@ -22,6 +25,9 @@ export function useDocumentIndex() {
   const [working, setWorking] = useState(false);
   const [progress, setProgress] = useState('');
   const [error, setError] = useState('');
+  const [paused, setPaused] = useState(false);
+  const search = useSemanticSearch(documents, chunks, paused || working);
+  const { rank } = search;
   const operation = useRef<ImportControl | null>(null);
   const busy = useRef(false);
   const mounted = useRef(true);
@@ -138,12 +144,17 @@ export function useDocumentIndex() {
         throw new Error(
           'An attached document is missing. Open Ask your docs and detach it.',
         );
-      return retrieveChunks(
-        query,
-        chunks.filter(chunk => selected.has(chunk.documentId)),
+      const candidates = chunks.filter(chunk => selected.has(chunk.documentId));
+      const byMeaning = (await rank(query, candidates)).filter(
+        chunk => !HEADING_ONLY.test(chunk.text),
       );
+      if (!byMeaning.length) return retrieveChunks(query, candidates);
+      return mergeRankings([
+        retrieveChunks(query, candidates, 20),
+        byMeaning.slice(0, 20),
+      ]);
     },
-    [chunks, documents, indexReady],
+    [chunks, documents, indexReady, rank],
   );
 
   const cancelImport = () => {
@@ -159,6 +170,8 @@ export function useDocumentIndex() {
     removeDocument,
     retrieve,
     cancelImport,
+    search,
+    setPaused,
   };
 }
 export type DocumentController = ReturnType<typeof useDocumentIndex>;

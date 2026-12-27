@@ -1,4 +1,4 @@
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { ModelManifest } from './modelCatalog';
 import { isVision, type ModelController } from '../app/useModelController';
 import { Button } from '../ui/Controls';
@@ -35,7 +35,6 @@ export function ModelSuggestion({
       style={[
         s.card,
         { backgroundColor: colors.elevated, borderColor: colors.border },
-        Platform.OS === 'ios' && s.iosCard,
       ]}
     >
       <Text style={[s.title, { color: colors.text }]}>
@@ -88,16 +87,15 @@ export function ModelSuggestion({
 }
 const s = StyleSheet.create({
   card: {
-    borderWidth: 1,
-    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 14,
     padding: 16,
     gap: 8,
     marginTop: 12,
     marginBottom: 12,
   },
-  iosCard: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth },
   title: { fontSize: 16, fontWeight: '600' },
-  hint: { fontSize: 12, lineHeight: 18 },
+  hint: { fontSize: 13, lineHeight: 19 },
   actions: { flexDirection: 'row', gap: 8, marginTop: 4 },
   action: { flex: 1 },
   browse: { minHeight: 48, justifyContent: 'center', alignItems: 'center' },
